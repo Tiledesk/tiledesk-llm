@@ -60,3 +60,37 @@ def test_generation_params_change_the_cache_key(build, question, field, other):
 @pytest.mark.parametrize("build, question", BUILDERS)
 def test_identical_requests_still_share_the_cached_client(build, question):
     assert asyncio.run(build(question())) == asyncio.run(build(question()))
+
+
+# Reported on 0.13.x with gpt-5.4: the OpenAI client is built with reasoning={effort, summary}
+# and the Responses API when `thinking` is set, but the key of /api/qa held no `thinking`.
+# Two bots with the same key/model/max_tokens shared one client: the first request after the
+# cache expired decided the reasoning of every later request, without any error.
+THINKING_LOW = {"reasoning_effort": "low", "reasoning_summary": "auto"}
+THINKING_HIGH = {"reasoning_effort": "high", "reasoning_summary": "auto"}
+
+
+@pytest.mark.parametrize("build, question", BUILDERS)
+@pytest.mark.parametrize("first_thinking, other_thinking", [
+    (None, THINKING_LOW),
+    (THINKING_LOW, THINKING_HIGH),
+])
+def test_thinking_changes_the_cache_key(build, question, first_thinking, other_thinking):
+    first = asyncio.run(build(question(thinking=first_thinking)))
+    second = asyncio.run(build(question(thinking=other_thinking)))
+
+    assert first != second
+    hash(second)  # TimedCache uses the key in a dict: a pydantic model inside it would raise
+
+
+@pytest.mark.parametrize("build, question", BUILDERS)
+def test_same_thinking_still_shares_the_cached_client(build, question):
+    assert asyncio.run(build(question(thinking=THINKING_LOW))) == asyncio.run(build(question(thinking=THINKING_LOW)))
+
+
+@pytest.mark.parametrize("build, question", BUILDERS)
+def test_show_thinking_stream_does_not_split_the_cache(build, question):
+    """It only changes how the stream is shown, not how the client is built."""
+    shown = asyncio.run(build(question(thinking={**THINKING_LOW, "show_thinking_stream": True})))
+    hidden = asyncio.run(build(question(thinking={**THINKING_LOW, "show_thinking_stream": False})))
+    assert shown == hidden

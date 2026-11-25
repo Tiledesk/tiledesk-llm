@@ -12,6 +12,7 @@ import openai
 from langchain_community.callbacks.openai_info import OpenAICallbackHandler
 from langchain_openai import ChatOpenAI
 
+from pydantic import BaseModel
 from tilellm.models import LlmEmbeddingModel  # EmbeddingModel
 
 
@@ -722,8 +723,18 @@ def _generation_params_cache_fragment(question) -> Tuple:
     """temperature/top_p/max_tokens are baked into a chat client when it is built, so
     they must be part of its cache key — otherwise a cached client serves one request's
     values to another (vLLM rejected a cached max_tokens=10000 on a max_tokens=2000
-    request: max_tokens + prompt exceeded the model's context)."""
-    return tuple((name, getattr(question, name, None)) for name in ("temperature", "top_p", "max_tokens"))
+    request: max_tokens + prompt exceeded the model's context). `thinking` too: the OpenAI
+    client is built with reasoning={effort, summary} and the Responses API, so without it
+    the first request after the cache expired chose the reasoning of every later one."""
+    thinking = getattr(question, "thinking", None)
+    # a pydantic model is not hashable: the key needs a string
+    # show_thinking_stream only changes how the stream is shown, not the client
+    thinking = (json.dumps(thinking.model_dump(mode="json", exclude_none=True, exclude={"show_thinking_stream"}),
+                           sort_keys=True)
+                if isinstance(thinking, BaseModel) else None)
+    return tuple((name, getattr(question, name, None)) for name in ("temperature", "top_p", "max_tokens")) + (
+        ("thinking", thinking),
+    )
 
 
 async def _build_standard_llm_cache_key(question) -> Tuple:
@@ -1703,9 +1714,7 @@ async def _build_reasoning_llm_cache_key(question) -> Tuple:
         _hash_api_key(str(question.llm_key.get_secret_value())),
     ]
 
-    # Aggiungi parametri specifici per reasoning
-    if hasattr(question, 'thinking') and question.thinking is not None:
-        cache_key_parts.append(f"thinking_{question.thinking}")
+    # `thinking` is in _generation_params_cache_fragment, shared by every chat-client key
 
     # Aggiungi URL per modelli self-hosted se necessario
     if question.llm in ["vllm", "ollama"] and hasattr(question.model, 'url'):
