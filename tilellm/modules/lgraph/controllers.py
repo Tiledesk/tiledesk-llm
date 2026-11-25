@@ -37,6 +37,7 @@ from .models.schemas import (
     LGraphTaskPollResponse,
 )
 from tilellm.shared.llm_config import serialize_with_secrets
+from tilellm.shared.logging_utils import start_request_log
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,7 @@ async def qa_graph(request: LGraphQARequest):
     relevant chunks, then calls the LLM to produce an exhaustive answer.
     Supports optional date_from/date_to for temporal filtering on DATE_IT entities.
     """
+    start_request_log("/api/lgraph/qa", request)
     try:
         return await lgraph_logic.qa_lgraph(request)
     except ImportError as e:
@@ -173,6 +175,7 @@ async def qa_graph_hybrid(request: LGraphHybridRequest):
     with Reciprocal Rank Fusion. Falls back to entity-only PPR if the vector
     search finds nothing.
     """
+    start_request_log("/api/lgraph/hybrid", request)
     try:
         return await lgraph_logic.qa_lgraph_hybrid(request)
     except ImportError as e:

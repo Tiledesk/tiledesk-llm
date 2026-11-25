@@ -24,6 +24,7 @@ from tilellm.modules.temporal_digest.models.schemas import (
     DigestQueryResponse,
 )
 from tilellm.models import Engine
+from tilellm.shared.logging_utils import start_request_log
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ async def agent_query_digest_endpoint(request: DigestAgentRequest):
 
     Optionally pass **chat_history_dict** to carry conversation context across turns.
     """
+    start_request_log("digest /qa", request)
     try:
         return await agent_query_digest(request)
     except Exception as e:

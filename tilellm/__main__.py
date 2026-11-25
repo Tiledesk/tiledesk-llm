@@ -97,6 +97,7 @@ from tilellm.controller.controller import (
 import logging
 
 import sys
+from tilellm.shared.logging_utils import start_request_log
 
 
 def setup_logging():
@@ -488,6 +489,7 @@ async def enqueue_scrape_item_main(
     :param redis_client:
     :return: AsyncTaskResponse or IndexingResult
     """
+    start_request_log("/api/scrape/enqueue", item)
     logger.debug(item)
 
     if ENABLE_TASKIQ:
@@ -613,6 +615,7 @@ async def create_scrape_item_single(
     :param redis_client:
     :return: PineconeIndexingResult
     """
+    start_request_log("/api/scrape/single", item)
     webhook = ""
     token = ""
     try:
@@ -732,6 +735,7 @@ async def create_scrape_item_hybrid(
     :param redis_client:
     :return: PineconeIndexingResult
     """
+    start_request_log("/api/scrape/hybrid", item)
     webhook = ""
     token = ""
 
@@ -833,6 +837,7 @@ async def post_ask_with_memory_main(question_answer: QuestionAnswer):
     ``{"L1": true, "L2": true, "L4": false}`` to toggle each cache layer
     independently. L1 = exact response, L2 = semantic response, L4 = embedding.
     """
+    start_request_log("/api/qa", question_answer)
     logger.debug(question_answer)
 
     if question_answer.chunks_only:
@@ -1012,6 +1017,7 @@ async def post_ask_to_llm_main(question: QuestionToLLM):
     :param question:
     :return: SimpleAnswer
     """
+    start_request_log("/api/ask", question)
     logger.info(question)
 
     if not (question.servers or question.tools):
@@ -1032,6 +1038,7 @@ async def post_ask_to_llm_reason_main(question: QuestionToLLM):
     :param question:
     :return: SimpleAnswer / ReasoningAnswer
     """
+    start_request_log("/api/thinking", question)
     logger.info(question)
 
     if not (question.servers or question.tools):

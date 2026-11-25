@@ -11,6 +11,7 @@ import httpx
 from taskiq import TaskiqDepends, TaskiqState, Context
 from tilellm.modules.task_executor.broker import broker
 from tilellm.shared.outbound_url import outbound_client
+from tilellm.shared.logging_utils import start_request_log
 
 
 logger = logging.getLogger(__name__)
@@ -588,6 +589,7 @@ async def task_scrape_item_single(item_dict: dict) -> dict:
     from tilellm.models.schemas.repository_schemas import IndexingResult
 
     item = ItemSingle(**item_dict)
+    start_request_log("task scrape", item, ids_in_message=True)
     webhook = ""
     token = ""
 

@@ -38,6 +38,7 @@ from tilellm.modules.raptor.config_loader import (
     should_use_raptor_for_document,
 )
 from tilellm.shared.utility import inject_llm_chat_async, inject_repo_async
+from tilellm.shared.logging_utils import start_request_log
 
 logger = logging.getLogger(__name__)
 
@@ -539,6 +540,7 @@ async def raptor_qa(request: RaptorQARequest):
       }'
     ```
     """
+    start_request_log("/api/raptor/qa", request)
     if not is_raptor_enabled():
         raise HTTPException(status_code=400, detail="RAPTOR module is not enabled")
     try:

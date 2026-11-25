@@ -17,6 +17,7 @@ from tilellm.modules.api_v2.models import QASimpleRequest
 from tilellm.modules.api_v2.services.ingestion_v2_service import ingest_v2
 from tilellm.modules.api_v2.services.scrape_single_service import ScrapeSingleService
 from tilellm.modules.api_v2.services.scrape_status_service import ScrapeStatusService
+from tilellm.shared.logging_utils import start_request_log
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ async def ask_question_full(payload: QuestionAnswer):
     Routes automatically to compliance check when the question contains RTM
     requirements; otherwise runs standard RAG with self-correction.
     """
+    start_request_log("/api/v2/query", payload)
     initial_state = {
         "question_answer": payload,
         "retry_count": 0,
@@ -143,6 +145,7 @@ async def unified_ingestion_v2(item: ItemSingle):
 
     ``/api/ingestion`` (legacy, in production) is untouched by this endpoint.
     """
+    start_request_log("/api/v2/ingestion", item)
     return await ingest_v2(item)
 
 
@@ -161,6 +164,7 @@ async def ask_question_simple(payload: QASimpleRequest):
     Routes to compliance check when the question contains RTM requirements;
     otherwise runs standard RAG.
     """
+    start_request_log("/api/v2/qa", payload)
     initial_state = {
         "question_answer": payload,
         "retry_count": 0,

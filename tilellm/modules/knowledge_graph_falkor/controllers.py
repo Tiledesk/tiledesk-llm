@@ -31,6 +31,7 @@ import os
 from ...shared.llm_config import serialize_with_secrets
 
 from tilellm.shared.utility import get_service_config
+from tilellm.shared.logging_utils import start_request_log
 
 # Import Taskiq tasks if available
 try:
@@ -440,6 +441,7 @@ async def graph_qa_community(request: GraphQARequest):
     **METHOD 1: Community/Global Search**
     Performs global search ONLY on community reports.
     """
+    start_request_log("falkor /qa", request)
     try:
         result = await kg_logic.query_graph(request)
         return result
@@ -457,6 +459,7 @@ async def graph_qa_hybrid(request: GraphQAAdvancedRequest):
     **METHOD 2: Integrated Hybrid Search**
     Unified pipeline: Global + Parallel Retrieval + RRF + Expansion + Reranking.
     """
+    start_request_log("falkor /hybrid", request)
     try:
         result = await kg_logic.context_fusion_graph_search(request)
 
@@ -545,6 +548,7 @@ async def multimodal_search(request: GraphQAAdvancedRequest):
     **METHOD 3: Multimodal Search**
     Combines Text (Vector/Graph), Tables (Semantic), and Images (Semantic).
     """
+    start_request_log("falkor /multimodal-search", request)
     try:
         result = await kg_logic.multimodal_search(request)
         return MultimodalSearchResponse(
@@ -601,6 +605,7 @@ async def advanced_qa_search(request: GraphQAAdvancedRequest):
     - Structured parameter extraction for precise graph navigation
     - Intent-aware response formatting (timeline, financial summary, etc.)
     """
+    start_request_log("falkor /advancedqa", request)
     try:
         result = await kg_logic.advanced_qa_search(request)
 
@@ -667,6 +672,7 @@ async def agentic_qa_search(request: GraphQAAdvancedRequest):
     - "Count all protests" (Aggregation)
     - "Reconstruct timeline" (Custom ORDER BY)
     """
+    start_request_log("falkor /agenticqa", request)
     try:
         result = await kg_logic.agentic_qa_search(request)
 
