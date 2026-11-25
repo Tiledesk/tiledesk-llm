@@ -11,8 +11,13 @@ from taskiq.result import TaskiqResult
 from taskiq_redis import RedisStreamBroker, RedisAsyncResultBackend
 from tilellm.shared.utility import get_service_config
 from tilellm.tools._gpu_concurrency import cuda_empty_cache_safe
+from tilellm.shared.logging_utils import redact_http_library_loggers
 
 logger = logging.getLogger(__name__)
+
+# The worker (python -m taskiq worker) does not load log_conf.json: httpx at INFO would log
+# webhook ?token= and presigned URLs in full.
+redact_http_library_loggers()
 
 # Task types that perform local GPU inference (sparse encoder + reranker).
 # After each of these tasks, the allocator cache is flushed to reclaim

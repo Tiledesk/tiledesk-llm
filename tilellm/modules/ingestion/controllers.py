@@ -14,6 +14,7 @@ from tilellm.modules.ingestion.export.service import export_document
 from tilellm.modules.ingestion.export.serializers import to_json, to_md
 from tilellm.modules.ingestion.ingest.models import IngestMdRequest, IngestMdResult
 from tilellm.modules.ingestion.ingest.service import ingest_md
+from tilellm.shared.logging_utils import start_request_log
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +122,7 @@ async def unified_ingestion(item: ItemSingle):
     Old endpoints ``/api/scrape/single`` and ``/api/pdf/scrape`` remain active
     for backward compatibility.
     """
+    start_request_log("/api/ingestion", item)
     # ── Type resolution ───────────────────────────────────────────────────
     resolved_type = _resolve_type(item)
 

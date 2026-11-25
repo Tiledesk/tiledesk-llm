@@ -3,13 +3,18 @@
   "disable_existing_loggers": false,
   "formatters": {
     "simple": {
-      "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+      "()": "tilellm.shared.logging_utils.ContextFormatter",
+      "format": "%(asctime)s - %(name)s - %(levelname)s - [%(ctx)s] %(message)s"
     },
     "truncated_formatter": {
       "()": "tilellm.shared.logging_utils.TruncatingFormatter",
-      "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+      "format": "%(asctime)s - %(name)s - %(levelname)s - [%(ctx)s] %(message)s",
       "max_length": 1500
     }
+  },
+  "filters": {
+    "redact_url_query": { "()": "tilellm.shared.logging_utils.RedactUrlQueryFilter" },
+    "redact_jwt": { "()": "tilellm.shared.logging_utils.RedactJwtFilter" }
   },
   "handlers": {
     "stdout": {
@@ -30,11 +35,11 @@
   "loggers": {
     "tilellm": {"level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false },
     "gunicorn.error": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false },
-    "gunicorn.access": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false },
+    "gunicorn.access": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false, "filters": ["redact_jwt"] },
     "uvicorn.error": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false },
-    "uvicorn.access": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false },
-    "httpx": { "level": "WARNING" },
-    "httpx2": { "level": "WARNING" },
+    "uvicorn.access": { "level": "INFO", "handlers": ["stdout", "file_handler"], "propagate": false, "filters": ["redact_jwt"] },
+    "httpx": { "level": "INFO", "filters": ["redact_url_query"] },
+    "httpx2": { "level": "INFO", "filters": ["redact_url_query"] },
     "httpcore": { "level": "WARNING" },
     "httpcore2": { "level": "WARNING" },
     "mcp": { "level": "WARNING" }

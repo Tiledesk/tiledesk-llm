@@ -694,6 +694,31 @@ No specific parameters needed - reasoning is automatic.
 - `event: done` - Final complete response
 
 ---
+### Analytics ids and request logs (all question endpoints)
+
+Every question endpoint accepts three optional fields from Tiledesk: `id_project` (project),
+`request_id` (conversation) and `agent_id` (bot). Endpoints: `/api/qa`, `/api/v2/query`, `/api/v2/qa`, `/api/ask`,
+`/api/thinking`, `/api/lgraph/qa`, `/api/lgraph/hybrid`, `/api/raptor/qa`, the temporal digest `/qa`,
+and the Falkor `/qa`, `/advancedqa`, `/agenticqa`, `/hybrid`, `/multimodal-search`. The ingestion
+endpoints (`/api/ingestion`, `/api/v2/ingestion`, `/api/scrape/*`) accept `id_project` and `request_id`.
+
+They are used for analytics events and appear on every log line of the request, outgoing HTTP calls
+included, so the lines of one conversation can be found with a single search:
+
+```
+2026-11-18 16:40:16,815 - tilellm.controller.controller_utils - ERROR - [p=<id_project> c=<request_id> a=<agent_id>] ...
+```
+
+Missing ids are shown as `-`; ids are cut to 64 characters and control characters (newlines) are
+replaced by `?`. The first line of each request is
+`start <endpoint> turn=<history turns> namespace=... model=... tags=...`. Outgoing HTTP lines (httpx, also in the TaskIQ
+worker) show the URL as `scheme://host[:port]/…/<last path segment>`; the last segment only when it is a
+known endpoint name (`responses`, `embed`, `mcp`, `…:generateContent`, …), otherwise `…`. Query,
+`user:password@` and the rest of the path are always hidden, since they may hold tokens. In the access
+log, a JWT in the path (`/api/namespace/{namespace}/{token}`) is replaced by `…`.
+
+---
+
 ## Namespace Management APIs
 
 ### GET `/api/list/namespace/{token}`

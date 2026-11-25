@@ -461,6 +461,7 @@ class RaptorQARequest(BaseModel):
     alpha: float = Field(default=0.7, ge=0.0, le=1.0, description="Hybrid weight")
     id_project: Optional[str] = Field(default=None, description="Tiledesk project ID (used for analytics).")
     request_id: Optional[str] = Field(default=None, description="Tiledesk conversation/request ID for analytics.")
+    agent_id: Optional[str] = Field(default=None, description="Tiledesk agent/bot ID for analytics.")
 
 
 class RaptorQAResponse(BaseModel):

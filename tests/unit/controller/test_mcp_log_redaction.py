@@ -160,17 +160,30 @@ def test_agent_exception_log_has_no_url_token(app_log, lib, grouped, capsys):
 
 
 # --- library loggers: httpx/httpx2 log every request URL at INFO -------------------
+# They stay at INFO (the outgoing calls show the flow of a request) with the URL redacted:
+# no query, no user:password@, no path segment but the last. httpcore and mcp stay at WARNING.
 
 @pytest.mark.parametrize("level", ["INFO", "DEBUG"])
-def test_http_library_loggers_stay_at_warning(monkeypatch, tmp_path, level):
+def test_http_library_loggers_never_write_url_secrets(monkeypatch, tmp_path, level):
+    import io
     monkeypatch.chdir(Path(__file__).resolve().parents[3])  # log_conf.json is read from the cwd
     monkeypatch.setenv("LOG_FILE_PATH", str(tmp_path / "app.log"))
     for name in ("LOG_LEVEL_STDOUT", "LOG_LEVEL_FILE", "LOG_LEVEL_SYS"):
         monkeypatch.setenv(name, level)
     try:
         main_mod.setup_logging()
-        for name in ("httpx", "httpx2", "httpcore", "httpcore2", "mcp"):
+        for name in ("httpcore", "httpcore2", "mcp"):
             assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING, name
+        for name in ("httpx", "httpx2"):
+            stream = io.StringIO()
+            handler = logging.StreamHandler(stream)
+            logging.getLogger(name).addHandler(handler)
+            try:
+                logging.getLogger(name).info('HTTP Request: %s %s "%s %d %s"', "POST", URL, "HTTP/1.1", 200, "OK")
+            finally:
+                logging.getLogger(name).removeHandler(handler)
+            assert "mcp-esempio.example:8443/…/mcp?…" in stream.getvalue(), name
+            _assert_no_secret(stream.getvalue())
     finally:
         for name in ("LOG_FILE_PATH", "LOG_LEVEL_STDOUT", "LOG_LEVEL_FILE", "LOG_LEVEL_SYS"):
             monkeypatch.delenv(name)
