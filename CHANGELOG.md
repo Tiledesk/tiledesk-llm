@@ -7,6 +7,20 @@
 
 
 ---
+## [2026-11-26]
+### 0.13.1-rc3 fix: reasoning settings in the chat-client cache key; feat: request ids in the logs
+
+- Chat clients are cached by their reasoning settings too (`thinking`): two bots with the same key,
+  model and max_tokens no longer share a client built with the other bot's reasoning.
+- Every log line of a request carries `[p=<id_project> c=<request_id> a=<agent_id>]`, outgoing HTTP
+  lines included; each question and ingestion endpoint starts with a `start <endpoint> ...` line.
+- `agent_id` accepted by `/api/lgraph/qa`, `/api/raptor/qa` and the temporal digest `/qa`.
+- Outgoing HTTP lines show the URL without query, credentials or path tokens (worker included); a JWT
+  in the path is hidden in the access log.
+
+### 0.13.1-rc2 chore: worker `@tiledesk/tiledesk-train-jobworker` 0.0.55
+
+---
 ## [2026-11-12]
 ### 0.13.1-rc1 feat: `/api/qa` returns input and output tokens separately
 
