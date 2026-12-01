@@ -7,7 +7,6 @@ Discretionary → uses pre-injected repo + llm directly; applies human_review ru
 Entry point: check_compliance_v2 (decorated with @inject_llm_chat_async @inject_repo_async).
 """
 import asyncio
-import json
 import logging
 from typing import List, Optional
 
@@ -15,7 +14,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from tilellm.models import QuestionAnswer
 from tilellm.modules.compliance_checker.logic import (
+    JudgeInvocationError,
     _build_evidence_block,
+    _judge_float,
+    _judge_int,
+    _judge_str,
+    TRUNCATED_JUDGE_NOTE,
+    _parse_judge_json,
     _pick_best_source,
     _rerank_chunks,
     check_compliance,
@@ -271,19 +276,14 @@ class DiscretionaryCheckService:
         )
         raw_output = await self._invoke_judge(user_prompt)
 
-        coefficient = raw_output.get("coefficient")
+        coefficient = _judge_float(raw_output.get("coefficient"), default=None)
         if coefficient is not None:
-            coefficient = max(0.0, min(1.0, float(coefficient)))
-        measured_value = raw_output.get("measured_value")
-        measured_quantity = raw_output.get("measured_quantity")
-        if measured_quantity is not None:
-            try:
-                measured_quantity = float(measured_quantity)
-            except (TypeError, ValueError):
-                measured_quantity = None
+            coefficient = max(0.0, min(1.0, coefficient))
+        measured_value = _judge_str(raw_output.get("measured_value"))
+        measured_quantity = _judge_float(raw_output.get("measured_quantity"), default=None)
         motivation = str(raw_output.get("motivation", ""))
-        confidence = max(0.0, min(1.0, float(raw_output.get("confidence", 0.0))))
-        source_index = int(raw_output.get("source_chunk_index") or 0)
+        confidence = max(0.0, min(1.0, _judge_float(raw_output.get("confidence"))))
+        source_index = _judge_int(raw_output.get("source_chunk_index"))
         evidence_text = str(raw_output.get("evidence_text", ""))
 
         evidence_doc, evidence_page, evidence_section, matched_idx = _pick_best_source(
@@ -327,6 +327,12 @@ class DiscretionaryCheckService:
             human_review_reason = (
                 f"Confidenza ({confidence:.2f}) sotto la soglia minima "
                 f"({self._request.min_confidence:.2f}): revisione umana raccomandata."
+            )
+
+        if raw_output.get("_truncated"):
+            human_review_required = True
+            human_review_reason = (
+                f"{human_review_reason} {TRUNCATED_JUDGE_NOTE}" if human_review_reason else TRUNCATED_JUDGE_NOTE
             )
 
         return DiscretionaryResult(
@@ -379,8 +385,8 @@ class DiscretionaryCheckService:
             if raw.lower().startswith("json"):
                 raw = raw[4:]
         try:
-            return json.loads(raw)
-        except json.JSONDecodeError as e:
+            return _parse_judge_json(raw)
+        except JudgeInvocationError as e:
             logger.warning("Judge LLM returned non-JSON for criterion: %s", e)
             return {}
 
