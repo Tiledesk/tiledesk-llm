@@ -7,6 +7,15 @@
 
 
 ---
+## [2026-12-01]
+### 0.13.1-rc4 fix: compliance judge answers that are malformed or cut short
+
+- A number returned in an unexpected form by the judge (a list, text, NaN, Infinity) no longer makes the
+  check fail with a 500, nor counts as maximum confidence.
+- An answer cut at max_tokens is no longer silently "not verifiable": its complete fields are recovered,
+  and the result goes to human review with the reason and the proposed verdict.
+
+---
 ## [2026-11-26]
 ### 0.13.1-rc3 fix: reasoning settings in the chat-client cache key; feat: request ids in the logs
 
