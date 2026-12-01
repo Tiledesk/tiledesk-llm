@@ -7,6 +7,20 @@
 
 
 ---
+## [2026-12-01]
+### 1.0.0-rc4 fix: compliance judge robustness, agentic session keys; feat: request ids in the logs
+
+- Compliance: a number returned in an unexpected form by the judge (a list, text, NaN, Infinity) no longer
+  makes the check fail with a 500, nor counts as maximum confidence; an answer cut at max_tokens keeps its
+  complete fields and always goes to human review.
+- Agentic compliance: the keys of embedding, model, vector store and reranker survive the session
+  (encrypted); before, the tools received masked keys and every requirement ended "not verifiable".
+- Chat clients are cached by their reasoning settings too (`thinking`).
+- Every log line of a request carries `[p=<id_project> c=<request_id> a=<agent_id>]`; outgoing HTTP lines
+  show the URL without query, credentials or path tokens; a JWT in the path is hidden in the access log.
+- `agent_id` accepted by `/api/lgraph/qa`, `/api/raptor/qa` and the temporal digest `/qa`.
+
+---
 ## [2026-11-12]
 ### 1.0.0-rc3
 
