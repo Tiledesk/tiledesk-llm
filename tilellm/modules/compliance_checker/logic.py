@@ -15,6 +15,7 @@ LLM and repository are injected by the shared decorators @inject_llm_chat_async 
 """
 import asyncio
 import json
+import math
 import logging
 import re
 import unicodedata
@@ -78,19 +79,91 @@ def _response_text(response) -> str:
 
 def _parse_judge_json(raw: str) -> dict:
     """First JSON object in *raw*, wherever it sits: models wrap it in markdown
-    fences, put a sentence before it, or add notes after it."""
+    fences, put a sentence before it, or add notes after it. An answer cut at max_tokens
+    keeps its complete fields, marked "_truncated" (the callers send it to human review)."""
     decoder = json.JSONDecoder()
-    start = raw.find("{")
+    first = start = raw.find("{")
     while start != -1:
         try:
             obj, _ = decoder.raw_decode(raw, start)
             if isinstance(obj, dict):
                 return obj
         except json.JSONDecodeError:
-            pass
+            if start == first:
+                # The outer object is broken: salvage it before trying the objects nested inside it.
+                salvaged = _salvage_truncated_json(raw[first:])
+                if salvaged:
+                    logger.warning("Risposta del giudice troncata (max_tokens?): recuperati i campi completi %s",
+                                   sorted(k for k in salvaged if not k.startswith("_")))
+                    return salvaged
         start = raw.find("{", start + 1)
     # An empty body is what an overloaded provider looks like (HTTP 200, no content).
     raise JudgeInvocationError(f"Nessun oggetto JSON nella risposta del giudice: {raw[:200]!r}")
+
+
+def _salvage_truncated_json(raw: str) -> dict:
+    """The complete fields of a JSON object cut short (e.g. a model copying a whole table into
+    evidence_text): close the object after the last top-level field that still parses; the cut field
+    is dropped. One pass over the text records the commas outside strings at depth 1. {} if nothing."""
+    start = raw.find("{")
+    if start == -1:
+        return {}
+    commas, depth, in_string, escaped = [], 0, False, False
+    for i in range(start, len(raw)):
+        ch = raw[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+        elif ch == "," and depth == 1:
+            commas.append(i)
+    for cut in reversed(commas):
+        try:
+            obj = json.loads(raw[start:cut] + "}")
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj:
+            obj["_truncated"] = True
+            return obj
+    return {}
+
+
+def _judge_float(value, default: Optional[float] = 0.0) -> Optional[float]:
+    """A number field of the judge's JSON, which comes from an LLM: a list keeps its first element;
+    anything not a finite number (text, NaN, Infinity, 1e400, a boolean) gives `default`.
+    A real 4-operator bulk failed on "source_chunk_index": [3, 5]; NaN confidence used to become 1.0."""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _judge_int(value, default: int = 0) -> int:
+    number = _judge_float(value, default=None)
+    return default if number is None else int(number)
+
+
+def _judge_str(value) -> Optional[str]:
+    """A text field of the judge's JSON: a bare number (14) is not a validation error."""
+    return None if value is None else str(value)
+
+
+# Reason shown when the judge's answer was cut (max_tokens): its fields are only a proposal.
+TRUNCATED_JUDGE_NOTE = "Risposta del giudice troncata (max_tokens): verdetto da verificare manualmente."
 
 
 # ponytail: fixed phrase list (it/en), 0 hits on ~15k indexed real chunks (2026-10-09).
@@ -460,12 +533,32 @@ async def _judge_requirement(
             judge_failed=True,
         )
 
+    if parsed.get("_truncated"):
+        logger.warning("Requisito '%s': risposta del giudice troncata, mandato in revisione umana", req.id)
+        return ComplianceResult(
+            requirement_id=req.id,
+            requirement_text=req.text,
+            category=req.category,
+            mandatory=req.mandatory,
+            judgment="not_verifiable",
+            confidence=0.0,
+            evidence_text="",
+            justification=(f"{TRUNCATED_JUDGE_NOTE} Verdetto proposto: {parsed.get('judgment', 'assente')} "
+                           f"(confidenza {_judge_float(parsed.get('confidence'))})."),
+            evidence_document="",
+            evidence_page=1,
+            evidence_section="",
+            evidence_chunk_ids=chunk_ids,
+            citation_attributed=False,
+            judge_failed=True,
+        )
+
     judgment = parsed.get("judgment", "not_verifiable")
     if judgment not in config.judgment_labels:
         judgment = "not_verifiable"
 
-    confidence = float(parsed.get("confidence", 0.0))
-    source_index = int(parsed.get("source_chunk_index") or 0)
+    confidence = _judge_float(parsed.get("confidence"))
+    source_index = _judge_int(parsed.get("source_chunk_index"))
     evidence_text = str(parsed.get("evidence_text", ""))
     justification = str(parsed.get("justification", "LLM response could not be parsed."))
 

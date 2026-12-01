@@ -20,6 +20,10 @@ from tilellm.modules.compliance_checker.logic import (
     JudgeInvocationError,
     _build_evidence_block,
     _response_text,
+    _judge_float,
+    _judge_int,
+    _judge_str,
+    TRUNCATED_JUDGE_NOTE,
     invoke_json_judge,
     evaluator_manipulation_note,
     EXCLUDE_CHIARIMENTI_FILTER,
@@ -555,21 +559,16 @@ class DiscretionaryCheckService:
                 confidence=0.0,
             )
 
-        coefficient = raw_output.get("coefficient")
+        coefficient = _judge_float(raw_output.get("coefficient"), default=None)
         if coefficient is not None:
-            coefficient = max(0.0, min(1.0, float(coefficient)))
-        measured_value = raw_output.get("measured_value")
-        measured_quantity = raw_output.get("measured_quantity")
-        if measured_quantity is not None:
-            try:
-                measured_quantity = float(measured_quantity)
-            except (TypeError, ValueError):
-                measured_quantity = None
+            coefficient = max(0.0, min(1.0, coefficient))
+        measured_value = _judge_str(raw_output.get("measured_value"))
+        measured_quantity = _judge_float(raw_output.get("measured_quantity"), default=None)
         motivation = str(raw_output.get("motivation", ""))
-        confidence = max(0.0, min(1.0, float(raw_output.get("confidence", 0.0))))
-        source_index = int(raw_output.get("source_chunk_index") or 0)
+        confidence = max(0.0, min(1.0, _judge_float(raw_output.get("confidence"))))
+        source_index = _judge_int(raw_output.get("source_chunk_index"))
         evidence_text = str(raw_output.get("evidence_text", ""))
-        capitolato_discrepancy = raw_output.get("capitolato_discrepancy") or None
+        capitolato_discrepancy = _judge_str(raw_output.get("capitolato_discrepancy")) or None
 
         evidence_doc, evidence_page, evidence_section, matched_idx = _pick_best_source(
             chunks, metadata, evidence_text, source_index
@@ -639,6 +638,12 @@ class DiscretionaryCheckService:
                 f"{human_review_reason} {coherence_note}" if human_review_reason else coherence_note
             )
 
+        if raw_output.get("_truncated"):
+            human_review_required = True
+            human_review_reason = (
+                f"{human_review_reason} {TRUNCATED_JUDGE_NOTE}" if human_review_reason else TRUNCATED_JUDGE_NOTE
+            )
+
         # F3: deterministic, whatever the judge said — an offer addressing the evaluator
         manipulation = evaluator_manipulation_note(chunks)
         if manipulation:
@@ -653,7 +658,7 @@ class DiscretionaryCheckService:
             score=score,
             measured_value=measured_value,
             measured_quantity=measured_quantity,
-            measured_unit=raw_output.get("measured_unit") if measured_quantity is not None else None,
+            measured_unit=_judge_str(raw_output.get("measured_unit")) if measured_quantity is not None else None,
             motivation=motivation,
             confidence=confidence,
             capitolato_discrepancy=capitolato_discrepancy,
