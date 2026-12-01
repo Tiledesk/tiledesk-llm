@@ -41,6 +41,7 @@ from typing import List, Optional
 
 import redis.asyncio as aioredis
 from cryptography.fernet import Fernet, InvalidToken
+from pydantic import SecretStr, ValidationError
 
 from tilellm.modules.agentic_compliance_checker.models import (
     EvidenceEntry,
@@ -141,31 +142,65 @@ def _fernet() -> Fernet:
     if jwt_secret:
         return Fernet(base64.urlsafe_b64encode(hashlib.sha256(jwt_secret.encode()).digest()))
     raise ValueError(
-        "Impossibile salvare la gptkey della sessione: configurare "
+        "Impossibile salvare le chiavi della sessione: configurare "
         "AGENTIC_COMPLIANCE_ENCRYPTION_KEY (o JWT_SECRET_KEY)."
     )
 
 
+_ENC = "__enc__"
+
+
+def _encrypt_secrets(py_value, json_value):
+    """json_value with every SecretStr of py_value (same position) replaced by {"__enc__": token}.
+    model_dump(mode="json") masks all of them as "**********": the session lost every key but gptkey
+    (embedding, model, vector store, reranker), and the tools got 401 from TEI and vLLM."""
+    if isinstance(py_value, SecretStr):
+        return {_ENC: _fernet().encrypt(py_value.get_secret_value().encode()).decode()}
+    if isinstance(json_value, dict) and _ENC in json_value:
+        # Reserved: _decrypt_secrets decrypts the marker wherever it sits. A token read from Redis and put
+        # into a free field (custom_headers) of a new session would come back decrypted and be sent out.
+        raise ValueError(f"Campo riservato '{_ENC}' non ammesso nella richiesta")
+    if isinstance(py_value, dict) and isinstance(json_value, dict):
+        return {k: _encrypt_secrets(py_value.get(k), v) for k, v in json_value.items()}
+    if isinstance(py_value, (list, tuple)) and isinstance(json_value, list):
+        return [_encrypt_secrets(p, j) for p, j in zip(py_value, json_value)]
+    return json_value
+
+
+def _decrypt_secrets(value):
+    if isinstance(value, dict):
+        if set(value) == {_ENC}:
+            return _fernet().decrypt(value[_ENC].encode()).decode()
+        return {k: _decrypt_secrets(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decrypt_secrets(v) for v in value]
+    return value
+
+
 def _serialize_request(request: BulkComplianceRequestV2) -> str:
-    """model_dump(mode="json") masks SecretStr as "**********": the real gptkey
-    is put back ENCRYPTED. _deserialize_request decrypts it into the SecretStr."""
-    data = request.model_dump(mode="json")
-    if request.gptkey is not None:
-        data["gptkey"] = _fernet().encrypt(request.gptkey.get_secret_value().encode()).decode()
-    return json.dumps(data)
+    """Every SecretStr of the request (gptkey, engine/embedding/model/reranker keys) is stored
+    ENCRYPTED; _deserialize_request decrypts them back into the SecretStr fields."""
+    return json.dumps(_encrypt_secrets(request.model_dump(), request.model_dump(mode="json")))
 
 
 def _deserialize_request(raw: str) -> BulkComplianceRequestV2:
     data = json.loads(raw)
-    if data.get("gptkey"):
-        try:
+    try:
+        if isinstance(data.get("gptkey"), str) and data["gptkey"]:
+            # session opened before every secret was encrypted: only gptkey, as a plain token
             data["gptkey"] = _fernet().decrypt(data["gptkey"].encode()).decode()
-        except InvalidToken as e:
-            raise ValueError(
-                "gptkey della sessione non decifrabile: la chiave di cifratura è cambiata "
-                "dopo l'apertura della sessione. Riaprire la sessione."
-            ) from e
-    return BulkComplianceRequestV2.model_validate(data)
+        data = _decrypt_secrets(data)
+    except InvalidToken as e:
+        raise ValueError(
+            "chiavi della sessione non decifrabili: la chiave di cifratura è cambiata "
+            "dopo l'apertura della sessione. Riaprire la sessione."
+        ) from e
+    try:
+        return BulkComplianceRequestV2.model_validate(data)
+    except ValidationError as e:
+        # The message would echo the (decrypted) input to the client and the trace.
+        logger.error("Sessione salvata non più valida: %s", e.errors(include_input=False))
+        raise ValueError("Sessione non più valida (configurazione cambiata): riaprire la sessione.") from None
 
 
 class SessionStore:

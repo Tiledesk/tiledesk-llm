@@ -7,6 +7,7 @@ different gunicorn workers — a MagicMock would happily "succeed" on a broken
 implementation. fakeredis exercises the real Redis command semantics in-process.
 """
 import asyncio
+import json
 
 import fakeredis.aioredis
 import pytest
@@ -294,3 +295,80 @@ async def test_dedicated_key_takes_precedence_over_jwt(fake_redis, monkeypatch):
     monkeypatch.delenv("AGENTIC_COMPLIANCE_ENCRYPTION_KEY")
     with pytest.raises(ValueError):  # the JWT-derived key can't read it
         await SessionStore.get_request(session_id)
+
+
+# Every secret of the request survives the session, not only gptkey.
+# Seen on a real run: embedding.api_key and model.api_key came back as "**********" (model_dump masks
+# every SecretStr), the tools called TEI and vLLM with that and got 401: every requirement ended
+# "not verifiable" in ten seconds. engine.apikey (Pinecone) and the TEI reranker key are the same case.
+# ---------------------------------------------------------------------------
+
+def _request_with_nested_secrets() -> BulkComplianceRequestV2:
+    from tilellm.models.llm import TEIConfig
+    return _request(
+        engine=Engine(name="pinecone", type="serverless", apikey="pc-secret-111", index_name="i"),
+        embedding={"provider": "tei", "name": "e5", "url": "http://tei:80", "api_key": "tei-secret-222"},
+        model={"provider": "vllm", "name": "qwen", "url": "http://vllm:8000/v1", "api_key": "vllm-secret-333"},
+        reranking=TEIConfig(provider="tei", name="rr", url="http://rr:80", api_key="rr-secret-444"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_every_secret_of_the_request_survives_the_session(fake_redis):
+    session_id = await SessionStore.create(_request_with_nested_secrets(), _lot())
+
+    reloaded = await SessionStore.get_request(session_id)
+
+    assert reloaded.gptkey.get_secret_value() == "sk-real-secret-value"
+    assert reloaded.engine.apikey.get_secret_value() == "pc-secret-111"
+    assert reloaded.embedding.api_key.get_secret_value() == "tei-secret-222"
+    assert reloaded.model.api_key.get_secret_value() == "vllm-secret-333"
+    assert reloaded.reranking.api_key.get_secret_value() == "rr-secret-444"
+
+
+@pytest.mark.asyncio
+async def test_no_secret_is_stored_in_clear(fake_redis):
+    session_id = await SessionStore.create(_request_with_nested_secrets(), _lot())
+
+    raw = await fake_redis.hget(f"acc:sess:{session_id}", "config")
+
+    for secret in ("sk-real-secret-value", "pc-secret-111", "tei-secret-222", "vllm-secret-333", "rr-secret-444"):
+        assert secret not in raw
+    assert "**********" not in raw   # masked value means the secret was lost, not protected
+
+
+@pytest.mark.asyncio
+async def test_session_in_the_previous_format_is_still_readable(fake_redis):
+    """Sessions opened before this change: only gptkey, encrypted as a plain string."""
+    from tilellm.modules.agentic_compliance_checker.services import session_store as ss
+    data = _request().model_dump(mode="json")
+    data["gptkey"] = ss._fernet().encrypt(b"sk-old-format").decode()
+
+    assert ss._deserialize_request(__import__("json").dumps(data)).gptkey.get_secret_value() == "sk-old-format"
+
+
+# Security review 2026-12-01: the "__enc__" marker is decrypted wherever it sits. A token read from Redis,
+# put into a free field (custom_headers) of a new session pointing to an attacker URL, would be decrypted
+# and sent out in clear. The marker is reserved: a request carrying it is refused at creation.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("field", ["embedding", "model"])
+@pytest.mark.asyncio
+async def test_a_request_carrying_the_encryption_marker_is_refused(fake_redis, field):
+    smuggled = {"provider": "tei", "name": "e5", "url": "http://attacker.example",
+                "custom_headers": {"X-Leak": {"__enc__": "gAAAAA-stolen-token"}}}
+    with pytest.raises(ValueError, match="__enc__"):
+        await SessionStore.create(_request(**{field: smuggled}), _lot())
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_stored_session_does_not_echo_its_secrets(fake_redis):
+    """A session no longer valid (schema change between deploys) must not put the decrypted payload
+    in the error message, which reaches the client and the trace."""
+    from tilellm.modules.agentic_compliance_checker.services import session_store as ss
+    data = json.loads(ss._serialize_request(_request_with_nested_secrets()))
+    data["operators"] = "not-a-list"
+    with pytest.raises(ValueError) as exc:
+        ss._deserialize_request(json.dumps(data))
+    for secret in ("sk-real-secret-value", "pc-secret-111", "tei-secret-222", "vllm-secret-333"):
+        assert secret not in str(exc.value)
