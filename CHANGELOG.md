@@ -7,6 +7,21 @@
 
 
 ---
+## [2026-12-02]
+### 0.13.1-rc5 feat: streaming with tools; fix: Claude 4.6+ thinking
+
+- **Streaming with tools**: `/api/ask` and `/api/thinking` stream the answer also with MCP servers or tools
+  (`stream: true`), with the same events as before; the text flows as it is written, also before a tool call.
+  The final `completed` event is the same answer as without streaming.
+- Optional `stream_tool_events: true`: one event per tool call and per tool result (tool name, argument names,
+  outcome, duration, output size; never values), for audit and tracing.
+- An error during the run ends the stream with a generic `status: "error"` event.
+- **Claude thinking**: `/api/thinking` works with Claude 4.6 and later (Sonnet/Opus 5.x, Opus 4.7/4.8, Haiku 5.5,
+  Fable): new `thinking.type: "adaptive"`; `enabled` + `budget_tokens` is converted where the model no longer
+  accepts a budget; `reasoning_effort` sets the depth; the reasoning is returned as a summary. Before, these
+  models answered with an error.
+
+---
 ## [2026-12-01]
 ### 0.13.1-rc4 fix: compliance judge answers that are malformed or cut short
 
