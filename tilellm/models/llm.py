@@ -563,6 +563,12 @@ class QuestionToLLM(BaseModel):
     max_tokens: int = Field(default=128)
     top_p: Optional[float] = Field(default=1.0)
     stream: Optional[bool] = Field(default_factory=lambda: False)
+    stream_tool_events: bool = Field(
+        default=False,
+        description="With stream=true and tools/servers: also send a 'metadata' event per tool call and "
+        "per tool result (status 'tool_call' / 'tool_result': tool name, argument names, outcome, "
+        "duration, output size; never argument values or outputs). For audit and tracing.",
+    )
     debug: bool = Field(default_factory=lambda: False)
     thinking: Optional[ReasoningConfig] = Field(
         default=None,
