@@ -198,8 +198,11 @@ class StreamLinkFilter:
 
     MAX_PENDING = 600
 
-    def __init__(self, allowed_hosts: Optional[Set[str]] = None):
+    def __init__(self, allowed_hosts: Optional[Set[str]] = None, link_hosts: Optional[Set[str]] = None):
         self._allowed = allowed_link_hosts() if allowed_hosts is None else allowed_hosts
+        # extra hosts for clickable links only (the agent: hosts returned by a tool), never for images;
+        # the caller may add to it while the answer streams
+        self.link_hosts: Set[str] = link_hosts if link_hosts is not None else set()
         self._buf = ""
 
     def _safe_end(self) -> int:
@@ -222,8 +225,8 @@ class StreamLinkFilter:
         self._buf += chunk
         end = self._safe_end()
         out, self._buf = self._buf[:end], self._buf[end:]
-        return neutralize_external_links(out, self._allowed)
+        return neutralize_external_links(out, self._allowed, link_hosts=self.link_hosts)
 
     def flush(self) -> str:
         out, self._buf = self._buf, ""
-        return neutralize_external_links(out, self._allowed)
+        return neutralize_external_links(out, self._allowed, link_hosts=self.link_hosts)

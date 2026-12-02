@@ -1712,8 +1712,10 @@ async def ask_mcp_agent_llm(question: QuestionToLLM, chat_model: Any):
         # Crea il middleware per la pulizia dei messaggi
         message_cleaner = MessageCleaningMiddleware(base64_storage)
 
+        from tilellm.controller.agent_stream import with_stream_usage
+
         agent_executor = create_agent(
-            model=chat_model,
+            model=with_stream_usage(chat_model) if question.stream else chat_model,
             tools=all_tools,
             system_prompt=with_security_clause(system_prompt, AGENT_SECURITY_CLAUSE),
             middleware=[message_cleaner],
@@ -1736,156 +1738,163 @@ async def ask_mcp_agent_llm(question: QuestionToLLM, chat_model: Any):
             chat_model,
         )
 
-        _agent_t0 = time.monotonic()
-        response = await agent_executor.ainvoke(
-            {"input": text_prompt, "messages": history_messages + [HumanMessage(content=message_content)]}
-        )
-        _agent_latency_ms = int((time.monotonic() - _agent_t0) * 1000)
+        agent_input = {"input": text_prompt, "messages": history_messages + [HumanMessage(content=message_content)]}
 
-        # PULIZIA FINALE: Pulisci i messaggi nella risposta per rimuovere base64 lunghi
-        if "messages" in response:
-            logger.info(f"Final cleaning of {len(response['messages'])} messages")
-            cleaned_messages = []
-            for msg in response["messages"]:
-                if not hasattr(msg, "content"):
-                    cleaned_messages.append(msg)
-                    continue
+        async def _finalize(response, _agent_latency_ms):
+            """The answer for the agent's final state: shared by the plain and the streaming call."""
+            # PULIZIA FINALE: Pulisci i messaggi nella risposta per rimuovere base64 lunghi
+            if "messages" in response:
+                logger.info(f"Final cleaning of {len(response['messages'])} messages")
+                cleaned_messages = []
+                for msg in response["messages"]:
+                    if not hasattr(msg, "content"):
+                        cleaned_messages.append(msg)
+                        continue
 
-                content = msg.content
-                if isinstance(content, str):
-                    cleaned_content, was_cleaned = clean_message_content(content)
-                    if was_cleaned:
-                        # Ricostruisci messaggio con content pulito
-                        if msg.type == "tool":
-                            cleaned_messages.append(
-                                ToolMessage(
-                                    content=cleaned_content,
-                                    tool_call_id=msg.tool_call_id,
-                                    name=getattr(msg, "name", None),
-                                    id=getattr(msg, "id", None),
+                    content = msg.content
+                    if isinstance(content, str):
+                        cleaned_content, was_cleaned = clean_message_content(content)
+                        if was_cleaned:
+                            # Ricostruisci messaggio con content pulito
+                            if msg.type == "tool":
+                                cleaned_messages.append(
+                                    ToolMessage(
+                                        content=cleaned_content,
+                                        tool_call_id=msg.tool_call_id,
+                                        name=getattr(msg, "name", None),
+                                        id=getattr(msg, "id", None),
+                                    )
                                 )
-                            )
-                        elif msg.type == "ai":
-                            cleaned_messages.append(
-                                AIMessage(
-                                    content=cleaned_content,
-                                    tool_calls=getattr(msg, "tool_calls", None),
-                                    id=getattr(msg, "id", None),
+                            elif msg.type == "ai":
+                                cleaned_messages.append(
+                                    AIMessage(
+                                        content=cleaned_content,
+                                        tool_calls=getattr(msg, "tool_calls", None),
+                                        id=getattr(msg, "id", None),
+                                    )
                                 )
-                            )
-                        elif msg.type == "human":
-                            cleaned_messages.append(
-                                HumanMessage(content=cleaned_content)
-                            )
-                        elif msg.type == "system":
-                            cleaned_messages.append(
-                                SystemMessage(content=cleaned_content)
-                            )
+                            elif msg.type == "human":
+                                cleaned_messages.append(
+                                    HumanMessage(content=cleaned_content)
+                                )
+                            elif msg.type == "system":
+                                cleaned_messages.append(
+                                    SystemMessage(content=cleaned_content)
+                                )
+                            else:
+                                cleaned_messages.append(msg)
                         else:
                             cleaned_messages.append(msg)
                     else:
                         cleaned_messages.append(msg)
-                else:
-                    cleaned_messages.append(msg)
-            response["messages"] = cleaned_messages
+                response["messages"] = cleaned_messages
 
-        # Estrae TUTTI i ToolMessage e AIMessage per avere la risposta completa
-        result = extract_conversation_flow(response["messages"])
-        logger.info(f"============== \n{response} \n====================")
-        logger.info(f"Extracted conversation flow:\n{result}")
-        logger.info("Agent completed successfully")
+            # Estrae TUTTI i ToolMessage e AIMessage per avere la risposta completa
+            result = extract_conversation_flow(response["messages"])
+            logger.info(f"============== \n{response} \n====================")
+            logger.info(f"Extracted conversation flow:\n{result}")
+            logger.info("Agent completed successfully")
 
-        # Estrae i token consumati da tutti i messaggi AIMessage
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_tokens = 0
+            # Estrae i token consumati da tutti i messaggi AIMessage
+            total_input_tokens = 0
+            total_output_tokens = 0
+            total_tokens = 0
 
-        for msg in response.get("messages", []):
-            if hasattr(msg, "usage_metadata") and msg.usage_metadata:
-                total_input_tokens += msg.usage_metadata.get("input_tokens", 0)
-                total_output_tokens += msg.usage_metadata.get("output_tokens", 0)
-                total_tokens += msg.usage_metadata.get("total_tokens", 0)
+            for msg in response.get("messages", []):
+                if hasattr(msg, "usage_metadata") and msg.usage_metadata:
+                    total_input_tokens += msg.usage_metadata.get("input_tokens", 0)
+                    total_output_tokens += msg.usage_metadata.get("output_tokens", 0)
+                    total_tokens += msg.usage_metadata.get("total_tokens", 0)
 
-        # Crea l'oggetto PromptTokenInfo
-        prompt_token_info = PromptTokenInfo(
-            input_tokens=total_input_tokens,
-            output_tokens=total_output_tokens,
-            total_tokens=total_tokens,
-        )
+            # Crea l'oggetto PromptTokenInfo
+            prompt_token_info = PromptTokenInfo(
+                input_tokens=total_input_tokens,
+                output_tokens=total_output_tokens,
+                total_tokens=total_tokens,
+            )
 
-        logger.info(
-            f"Token usage - Input: {total_input_tokens}, Output: {total_output_tokens}, Total: {total_tokens}"
-        )
+            logger.info(
+                f"Token usage - Input: {total_input_tokens}, Output: {total_output_tokens}, Total: {total_tokens}"
+            )
 
-        # Analytics: emit token_usage + model_call + tool_call (fire-and-forget)
-        _model_str = (
-            question.model
-            if isinstance(question.model, str)
-            else getattr(question.model, "name", str(question.model))
-        )
-        _et, _pl = analytics.events.token_usage(
-            model=_model_str,
-            prompt_tokens=total_input_tokens,
-            completion_tokens=total_output_tokens,
-            total_tokens=total_tokens,
-            operation="ask",
-            source="chat",
-            request_id=question.request_id,
-            agent_id=question.agent_id,
-        )
-        analytics.publish_nowait(_et, question.id_project, _pl)
-        _et, _pl = analytics.events.model_call(
-            model=_model_str,
-            provider=question.llm,
-            operation="ask",
-            latency_ms=_agent_latency_ms,
-            success=True,
-            request_id=question.request_id,
-        )
-        analytics.publish_nowait(_et, question.id_project, _pl)
+            # Analytics: emit token_usage + model_call + tool_call (fire-and-forget)
+            _model_str = (
+                question.model
+                if isinstance(question.model, str)
+                else getattr(question.model, "name", str(question.model))
+            )
+            _et, _pl = analytics.events.token_usage(
+                model=_model_str,
+                prompt_tokens=total_input_tokens,
+                completion_tokens=total_output_tokens,
+                total_tokens=total_tokens,
+                operation="ask",
+                source="chat",
+                request_id=question.request_id,
+                agent_id=question.agent_id,
+            )
+            analytics.publish_nowait(_et, question.id_project, _pl)
+            _et, _pl = analytics.events.model_call(
+                model=_model_str,
+                provider=question.llm,
+                operation="ask",
+                latency_ms=_agent_latency_ms,
+                success=True,
+                request_id=question.request_id,
+            )
+            analytics.publish_nowait(_et, question.id_project, _pl)
 
-        # Emit ai.tool_call for each tool invocation found in the response messages
-        _tool_results: dict = {
-            msg.tool_call_id: msg
-            for msg in response.get("messages", [])
-            if hasattr(msg, "tool_call_id")
-        }
-        for msg in response.get("messages", []):
-            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                for tc in msg.tool_calls:
-                    _tc_id = (
-                        tc.get("id")
-                        if isinstance(tc, dict)
-                        else getattr(tc, "id", None)
-                    )
-                    _tc_name = (
-                        tc.get("name")
-                        if isinstance(tc, dict)
-                        else getattr(tc, "name", "unknown")
-                    )
-                    _tc_result_msg = _tool_results.get(_tc_id)
-                    _tc_success = _tc_result_msg is not None and not getattr(
-                        _tc_result_msg, "is_error", False
-                    )
-                    _et, _pl = analytics.events.tool_call(
-                        tool_name=_tc_name,
-                        tool_provider="mcp",
-                        model=_model_str,
-                        latency_ms=0,
-                        success=_tc_success,
-                        request_id=question.request_id,
-                    )
-                    analytics.publish_nowait(_et, question.id_project, _pl)
+            # Emit ai.tool_call for each tool invocation found in the response messages
+            _tool_results: dict = {
+                msg.tool_call_id: msg
+                for msg in response.get("messages", [])
+                if hasattr(msg, "tool_call_id")
+            }
+            for msg in response.get("messages", []):
+                if hasattr(msg, "tool_calls") and msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        _tc_id = (
+                            tc.get("id")
+                            if isinstance(tc, dict)
+                            else getattr(tc, "id", None)
+                        )
+                        _tc_name = (
+                            tc.get("name")
+                            if isinstance(tc, dict)
+                            else getattr(tc, "name", "unknown")
+                        )
+                        _tc_result_msg = _tool_results.get(_tc_id)
+                        _tc_success = _tc_result_msg is not None and not getattr(
+                            _tc_result_msg, "is_error", False
+                        )
+                        _et, _pl = analytics.events.tool_call(
+                            tool_name=_tc_name,
+                            tool_provider="mcp",
+                            model=_model_str,
+                            latency_ms=0,
+                            success=_tc_success,
+                            request_id=question.request_id,
+                        )
+                        analytics.publish_nowait(_et, question.id_project, _pl)
 
-        response_data = SimpleAnswer(
-            answer=result.get(
-                "ai_message", "No answer"
-            ),  # Assegna 'ai_message' ad 'answer'
-            tools_log=result.get("tools"),  # Assegna 'tools' a 'tools_log'
-            chat_history_dict={},
-            prompt_token_info=prompt_token_info,
-        )
+            response_data = SimpleAnswer(
+                answer=result.get(
+                    "ai_message", "No answer"
+                ),  # Assegna 'ai_message' ad 'answer'
+                tools_log=result.get("tools"),  # Assegna 'tools' a 'tools_log'
+                chat_history_dict={},
+                prompt_token_info=prompt_token_info,
+            )
+            return response_data
 
+        if question.stream:
+            from tilellm.controller.agent_stream import stream_agent_response
+            return stream_agent_response(agent_executor, agent_input, question, _finalize)
+
+        _agent_t0 = time.monotonic()
+        response = await agent_executor.ainvoke(agent_input)
+        _agent_latency_ms = int((time.monotonic() - _agent_t0) * 1000)
+        response_data = await _finalize(response, _agent_latency_ms)
         return JSONResponse(content=response_data.model_dump())
 
     except Exception as e:
@@ -2370,118 +2379,129 @@ async def ask_mcp_agent_llm_simple(question: QuestionToLLM, chat_model=None):
         message_cleaner = MessageCleaningMiddleware(base64_storage)
 
         # Crea agent con middleware class-based
+        from tilellm.controller.agent_stream import with_stream_usage
+
         base_agent = create_agent(
-            model=chat_model,
+            model=with_stream_usage(chat_model) if question.stream else chat_model,
             tools=all_tools,
             system_prompt=with_security_clause(system_instructions, AGENT_SECURITY_CLAUSE),
             middleware=[message_cleaner],
         )
+
+        async def _finalize(response, _agent_latency_ms):
+            """The answer for the agent's final state: shared by the plain and the streaming call."""
+
+            # PULIZIA FINALE: Pulisci i messaggi nella risposta (per sicurezza)
+            if "messages" in response:
+                logger.info(f"Final cleaning of {len(response['messages'])} messages")
+                final_cleaned = process_messages_state_modifier(
+                    {"messages": response["messages"]}
+                )
+                response["messages"] = final_cleaned["messages"]
+
+            logger.info("Agent response received")
+            result = extract_conversation_flow(response["messages"])
+            logger.debug(result)
+
+            # Estrae i token consumati da tutti i messaggi AIMessage
+            total_input_tokens = 0
+            total_output_tokens = 0
+            total_tokens = 0
+
+            for msg in response.get("messages", []):
+                if hasattr(msg, "usage_metadata") and msg.usage_metadata:
+                    total_input_tokens += msg.usage_metadata.get("input_tokens", 0)
+                    total_output_tokens += msg.usage_metadata.get("output_tokens", 0)
+                    total_tokens += msg.usage_metadata.get("total_tokens", 0)
+
+            # Crea l'oggetto PromptTokenInfo
+            prompt_token_info = PromptTokenInfo(
+                input_tokens=total_input_tokens,
+                output_tokens=total_output_tokens,
+                total_tokens=total_tokens,
+            )
+
+            logger.info(
+                f"Token usage - Input: {total_input_tokens}, Output: {total_output_tokens}, Total: {total_tokens}"
+            )
+
+            # Analytics: emit token_usage + model_call + tool_call (fire-and-forget)
+            _model_str = (
+                question.model
+                if isinstance(question.model, str)
+                else getattr(question.model, "name", str(question.model))
+            )
+            _et, _pl = analytics.events.token_usage(
+                model=_model_str,
+                prompt_tokens=total_input_tokens,
+                completion_tokens=total_output_tokens,
+                total_tokens=total_tokens,
+                operation="ask",
+                source="chat",
+                request_id=question.request_id,
+                agent_id=question.agent_id,
+            )
+            analytics.publish_nowait(_et, question.id_project, _pl)
+            _et, _pl = analytics.events.model_call(
+                model=_model_str,
+                provider=question.llm,
+                operation="ask",
+                latency_ms=_agent_latency_ms,
+                success=True,
+                request_id=question.request_id,
+            )
+            analytics.publish_nowait(_et, question.id_project, _pl)
+
+            # Emit ai.tool_call for each tool invocation found in the response messages
+            _tool_results: dict = {
+                msg.tool_call_id: msg
+                for msg in response.get("messages", [])
+                if hasattr(msg, "tool_call_id")
+            }
+            for msg in response.get("messages", []):
+                if hasattr(msg, "tool_calls") and msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        _tc_id = (
+                            tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
+                        )
+                        _tc_name = (
+                            tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", "unknown")
+                        )
+                        _tc_result_msg = _tool_results.get(_tc_id)
+                        _tc_success = _tc_result_msg is not None and not getattr(
+                            _tc_result_msg, "is_error", False
+                        )
+                        _et, _pl = analytics.events.tool_call(
+                            tool_name=_tc_name,
+                            tool_provider="mcp",
+                            model=_model_str,
+                            latency_ms=0,
+                            success=_tc_success,
+                            request_id=question.request_id,
+                        )
+                        analytics.publish_nowait(_et, question.id_project, _pl)
+
+            response_data = SimpleAnswer(
+                answer=result.get(
+                    "ai_message", "No answer"
+                ),  # Assegna 'ai_message' ad 'answer'
+                tools_log=result.get("tools"),  # Assegna 'tools' a 'tools_log'
+                chat_history_dict={},
+                prompt_token_info=prompt_token_info,
+            )
+
+            return response_data
+
+        if question.stream:
+            from tilellm.controller.agent_stream import stream_agent_response
+            return stream_agent_response(base_agent, agent_input, question, _finalize)
 
         # Invoca l'agent
         logger.info("Invoking agent...")
         _agent_t0 = time.monotonic()
         response = await base_agent.ainvoke(agent_input)
         _agent_latency_ms = int((time.monotonic() - _agent_t0) * 1000)
-
-        # PULIZIA FINALE: Pulisci i messaggi nella risposta (per sicurezza)
-        if "messages" in response:
-            logger.info(f"Final cleaning of {len(response['messages'])} messages")
-            final_cleaned = process_messages_state_modifier(
-                {"messages": response["messages"]}
-            )
-            response["messages"] = final_cleaned["messages"]
-
-        logger.info("Agent response received")
-        result = extract_conversation_flow(response["messages"])
-        logger.debug(result)
-
-        # Estrae i token consumati da tutti i messaggi AIMessage
-        total_input_tokens = 0
-        total_output_tokens = 0
-        total_tokens = 0
-
-        for msg in response.get("messages", []):
-            if hasattr(msg, "usage_metadata") and msg.usage_metadata:
-                total_input_tokens += msg.usage_metadata.get("input_tokens", 0)
-                total_output_tokens += msg.usage_metadata.get("output_tokens", 0)
-                total_tokens += msg.usage_metadata.get("total_tokens", 0)
-
-        # Crea l'oggetto PromptTokenInfo
-        prompt_token_info = PromptTokenInfo(
-            input_tokens=total_input_tokens,
-            output_tokens=total_output_tokens,
-            total_tokens=total_tokens,
-        )
-
-        logger.info(
-            f"Token usage - Input: {total_input_tokens}, Output: {total_output_tokens}, Total: {total_tokens}"
-        )
-
-        # Analytics: emit token_usage + model_call + tool_call (fire-and-forget)
-        _model_str = (
-            question.model
-            if isinstance(question.model, str)
-            else getattr(question.model, "name", str(question.model))
-        )
-        _et, _pl = analytics.events.token_usage(
-            model=_model_str,
-            prompt_tokens=total_input_tokens,
-            completion_tokens=total_output_tokens,
-            total_tokens=total_tokens,
-            operation="ask",
-            source="chat",
-            request_id=question.request_id,
-            agent_id=question.agent_id,
-        )
-        analytics.publish_nowait(_et, question.id_project, _pl)
-        _et, _pl = analytics.events.model_call(
-            model=_model_str,
-            provider=question.llm,
-            operation="ask",
-            latency_ms=_agent_latency_ms,
-            success=True,
-            request_id=question.request_id,
-        )
-        analytics.publish_nowait(_et, question.id_project, _pl)
-
-        # Emit ai.tool_call for each tool invocation found in the response messages
-        _tool_results: dict = {
-            msg.tool_call_id: msg
-            for msg in response.get("messages", [])
-            if hasattr(msg, "tool_call_id")
-        }
-        for msg in response.get("messages", []):
-            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                for tc in msg.tool_calls:
-                    _tc_id = (
-                        tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
-                    )
-                    _tc_name = (
-                        tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", "unknown")
-                    )
-                    _tc_result_msg = _tool_results.get(_tc_id)
-                    _tc_success = _tc_result_msg is not None and not getattr(
-                        _tc_result_msg, "is_error", False
-                    )
-                    _et, _pl = analytics.events.tool_call(
-                        tool_name=_tc_name,
-                        tool_provider="mcp",
-                        model=_model_str,
-                        latency_ms=0,
-                        success=_tc_success,
-                        request_id=question.request_id,
-                    )
-                    analytics.publish_nowait(_et, question.id_project, _pl)
-
-        response_data = SimpleAnswer(
-            answer=result.get(
-                "ai_message", "No answer"
-            ),  # Assegna 'ai_message' ad 'answer'
-            tools_log=result.get("tools"),  # Assegna 'tools' a 'tools_log'
-            chat_history_dict={},
-            prompt_token_info=prompt_token_info,
-        )
-
+        response_data = await _finalize(response, _agent_latency_ms)
         return JSONResponse(content=response_data.model_dump())
 
     except Exception as e:

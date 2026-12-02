@@ -579,6 +579,23 @@ Direct LLM query with optional MCP servers and tools support.
    - Simple string input → `ask_mcp_agent_llm_simple`
    - Complex/multimodal input → `ask_mcp_agent_llm`
 
+**Streaming with tools** (`stream: true` with `servers` or `tools`, also on `/api/thinking`): same SSE
+events as without tools — `metadata` (`status: "started"`), then `chunk` events, then `metadata`
+(`status: "completed"`, `model_used` = the same object the non-streaming call returns: `answer`,
+`tools_log`, `prompt_token_info`).
+- Every text token is sent as soon as it is generated, also the text the model writes before calling a
+  tool, so a voice (TTS) or a chat can show progress. `full_response` is everything streamed; `answer`
+  is the final answer, as without streaming.
+- `stream_tool_events` (boolean, default `false`): also send a `metadata` event before each tool call
+  (`status: "tool_call"`, `tool`, `tool_call_id`, `arg_names`) and after it (`status: "tool_result"`,
+  `tool`, `tool_call_id`, `ok`, `ms`, `output_len`). For audit and tracing; argument values and tool
+  outputs are never sent.
+- Links follow the same rules as the non-streaming answer (links to a host a tool returned are kept;
+  other links and images are neutralized while they stream).
+- An error during the run ends the stream with `metadata` `status: "error"` and a generic `message`
+  (HTTP 200). Errors before the run starts (loading the MCP tools, summarizing the history) still return
+  the JSON error response, as without streaming.
+
 ---
 
 ### POST `/api/thinking`
