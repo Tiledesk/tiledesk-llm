@@ -3,6 +3,7 @@ Configurazione centralizzata per i parametri dei vari provider LLM.
 Ogni provider ha regole specifiche su quali parametri accettare.
 """
 import os
+import logging
 import re
 from typing import Dict, Any, Optional
 from dataclasses import dataclass
@@ -200,7 +201,7 @@ def build_openrouter_reasoning(thinking: Optional[Any]) -> Optional[Dict[str, An
     thinking_type = getattr(thinking, "type", None)
     if thinking_type == "disabled":
         return {"reasoning": {"enabled": False}}
-    if thinking_type == "enabled" and not reasoning:
+    if thinking_type in ("enabled", "adaptive") and not reasoning:
         reasoning["enabled"] = True
 
     if not reasoning:
@@ -314,7 +315,7 @@ ANTHROPIC_NO_SAMPLING_PARAMS_MODELS = frozenset({
 
 # Every Claude 5.x minor release (claude-haiku-5-5, claude-opus-5-5, claude-fable-5-1, ...): exact names
 # missed them, and Haiku 5.5 answered 400 on every /api/qa call.
-_CLAUDE_5_MINOR = re.compile(r"^claude-[a-z]+-5-\d{1,2}$")
+_CLAUDE_5_MINOR = re.compile(r"^claude-[a-z]+-5(-\d{1,2})?$")
 _DATE_SUFFIX = re.compile(r"-\d{8}$")
 
 
@@ -324,6 +325,66 @@ def strip_unsupported_anthropic_sampling_params(model: Optional[str], params: Di
     if base in ANTHROPIC_NO_SAMPLING_PARAMS_MODELS or _CLAUDE_5_MINOR.match(base):
         params.pop("temperature", None)
         params.pop("top_p", None)
+    return params
+
+
+logger = logging.getLogger(__name__)
+
+_ANTHROPIC_EFFORT_VALUES = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+
+def _anthropic_is_modern(model: Optional[str]) -> bool:
+    """Claude 5.x and Opus 4.7/4.8: no sampling params, no thinking budget, adaptive thinking only,
+    thinking text omitted unless display is 'summarized'."""
+    base = _DATE_SUFFIX.sub("", model or "")
+    return base in ANTHROPIC_NO_SAMPLING_PARAMS_MODELS or bool(_CLAUDE_5_MINOR.match(base))
+
+
+def _anthropic_has_adaptive(model: Optional[str]) -> bool:
+    """Adaptive thinking and effort exist from Claude 4.6 (ponytail: Opus 4.5 effort not handled)."""
+    base = _DATE_SUFFIX.sub("", model or "")
+    return _anthropic_is_modern(model) or base in ("claude-opus-4-6", "claude-sonnet-4-6")
+
+
+def apply_anthropic_thinking(model: Optional[str], thinking: Optional[Any], params: Dict[str, Any],
+                             effort_field: str = "output_config") -> Dict[str, Any]:
+    """Put a ReasoningConfig on ChatAnthropic params (in place), for the model generation it targets.
+
+    - 'adaptive' → {"type": "adaptive"}; 'enabled' becomes adaptive where the budget is rejected
+      (Claude 5.x, Opus 4.7/4.8) or where no budget was given; before 4.6 (no adaptive) the request
+      becomes 'enabled' with the given budget or the minimum (1024, max_tokens must exceed it); 'disabled' passes through unchanged
+      (ponytail: Opus/Sonnet 5.5 reject it with a 400 — the caller lowers reasoning_effort instead).
+    - modern models omit the thinking text by default: display 'summarized', always (not tied to
+      show_thinking_stream, which stays out of the client cache key).
+    - with thinking on, temperature/top_p/top_k go: older models accept only temperature 1 (the
+      API default), modern ones reject them anyway.
+    - reasoning_effort low..max → effort, only from 4.6 (`output_config` on langchain-anthropic >= 1.7, `effort` before).
+    """
+    thinking_type = getattr(thinking, "type", None)
+    if thinking is None or thinking_type is None:
+        return params
+    modern = _anthropic_is_modern(model)
+    adaptive_ok = _anthropic_has_adaptive(model)
+    budget = getattr(thinking, "budget_tokens", None)
+    if thinking_type == "disabled":
+        params["thinking"] = {"type": "disabled"}
+        return params
+    if thinking_type == "enabled" and budget and not modern:
+        params["thinking"] = {"type": "enabled", "budget_tokens": budget}
+    elif not adaptive_ok:  # before 4.6 there is no adaptive: the minimum budget the API accepts
+        params["thinking"] = {"type": "enabled", "budget_tokens": 1024}
+    else:
+        if thinking_type == "enabled":
+            logger.info("Claude %s: thinking 'enabled' converted to 'adaptive'", model)
+        params["thinking"] = {"type": "adaptive", "display": "summarized"} if modern else {"type": "adaptive"}
+    for key in ("temperature", "top_p", "top_k"):
+        params.pop(key, None)
+    effort = getattr(thinking, "reasoning_effort", None)
+    if effort in _ANTHROPIC_EFFORT_VALUES and adaptive_ok:
+        if effort_field == "output_config":
+            params["output_config"] = {**(params.get("output_config") or {}), "effort": effort}
+        else:
+            params[effort_field] = effort
     return params
 
 
