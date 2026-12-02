@@ -477,23 +477,36 @@ LLM query with advanced reasoning for complex problems. Supports GPT-5, Claude 4
 - `reasoning_effort`: `"low"` | `"medium"` | `"high"`
 - `reasoning_summary`: `"auto"` | `"always"` | `"never"`
 
-**Anthropic Claude 4/4.5**:
+**Anthropic Claude** (4.6 and later):
 ```json
 {
   "question": "Your question",
   "llm": "anthropic",
-  "model": "claude-sonnet-4.5-20250514",
+  "model": "claude-sonnet-5-5",
   "llm_key": "sk-ant-...",
+  "max_tokens": 8000,
   "stream": true,
   "thinking": {
     "show_thinking_stream": true,
-    "type": "enabled",
-    "budget_tokens": 10000
+    "type": "adaptive",
+    "reasoning_effort": "medium"
   }
 }
 ```
-- `type`: `"enabled"` | `"disabled"`
-- `budget_tokens`: 0-100000
+- `type`: `"adaptive"` (Claude 4.6 and later: the model decides when and how much to think) | `"enabled"` |
+  `"disabled"`.
+- `"enabled"` + `budget_tokens` (0-100000) is kept only on models that still accept a budget (Claude 4.6 and
+  earlier); on Claude 5.x, Opus 4.7 and Opus 4.8 it is converted to `"adaptive"` (before, these models
+  answered with an error). Models before 4.6 have no adaptive thinking: `"adaptive"`, or `"enabled"` without a
+  budget, becomes `"enabled"` with the minimum budget, 1024 tokens (`max_tokens` must be larger).
+- `reasoning_effort`: `"low"` | `"medium"` | `"high"` | `"xhigh"` | `"max"` sets the thinking depth on Claude
+  4.6 and later (other values, and older models, ignore it).
+- With thinking on, `temperature` and `top_p` are not sent (Claude accepts thinking only with the default
+  sampling).
+- On Claude 4.7 and later the reasoning is returned as a readable summary (the API otherwise omits it).
+- Limit: Claude Opus 5.5, Sonnet 5.5 and Fable reject `"disabled"`; lower `reasoning_effort` instead.
+- With adaptive thinking, keep `max_tokens` large enough for reasoning plus answer (the default, 128, can
+  leave the answer empty).
 
 **Google Gemini 2.5 Pro**:
 ```json

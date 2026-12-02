@@ -23,6 +23,7 @@ from tilellm.shared.timed_cache import TimedCache
 from tilellm.shared.llm_config import (
     get_llm_params,
     strip_unsupported_anthropic_sampling_params,
+    apply_anthropic_thinking,
     build_openrouter_extra_body,
     build_openrouter_reasoning,
     merge_openrouter_extra_body,
@@ -1573,110 +1574,6 @@ def _create_callback_handler(question, llm):
 
 
 
-def inject_reason_llm(func):
-    @wraps(func)
-    async def wrapper(question, *args, **kwargs):
-        try:
-            logger.debug(question)
-
-            llm_params_for_cache_key = get_llm_params(
-                provider=question.llm,
-                temperature=question.temperature,
-                top_p=question.top_p,
-                max_tokens=question.max_tokens
-            )
-            temp_client_base_config = asyncio.run(_get_llm_config_for_client(question, llm_params_for_cache_key))
-            
-            cache_key_parts = [
-                "reasoning", # Add type to distinguish from standard LLM
-                question.llm,
-                temp_client_base_config.get("model") if temp_client_base_config.get("model") else (question.model if isinstance(question.model, str) else (question.model.name if hasattr(question.model, 'name') else None)),
-                _hash_api_key(str(temp_client_base_config.get("api_key").get_secret_value())) if temp_client_base_config.get("api_key") else "no_key"  # type: ignore
-            ]
-            if temp_client_base_config.get("base_url"):
-                cache_key_parts.append(temp_client_base_config.get("base_url"))
-            if temp_client_base_config.get("default_headers"):
-                headers_hash = hashlib.sha256(json.dumps(temp_client_base_config["default_headers"], sort_keys=True).encode('utf-8')).hexdigest()
-                cache_key_parts.append(headers_hash)
-            routing_hash = _routing_cache_fragment(temp_client_base_config)
-            if routing_hash:
-                cache_key_parts.append(routing_hash)
-            
-            cache_key = tuple(cache_key_parts)
-
-            def _creator():
-                logger.info(f"Creazione nuovo oggetto Chat (reasoning) in cache con chiave: {cache_key}")
-                
-                inner_llm_params = get_llm_params(
-                    provider=question.llm,
-                    temperature=question.temperature,
-                    top_p=question.top_p,
-                    max_tokens=question.max_tokens
-                )
-                inner_client_base_config = asyncio.run(_get_llm_config_for_client(question, inner_llm_params))
-
-                client_config = {**inner_llm_params}
-                if inner_client_base_config.get("api_key"):
-                    client_config["api_key"] = inner_client_base_config["api_key"]
-                if inner_client_base_config.get("model"):
-                    client_config["model"] = inner_client_base_config["model"]
-                if inner_client_base_config.get("base_url"):
-                    client_config["base_url"] = inner_client_base_config["base_url"]
-                if inner_client_base_config.get("default_headers"):
-                    client_config["default_headers"] = inner_client_base_config["default_headers"]
-                if inner_client_base_config.get("extra_body"):
-                    client_config["extra_body"] = inner_client_base_config["extra_body"]
-
-                if question.llm == "openai":
-                    from langchain_openai import ChatOpenAI
-                    # Use max_completion_tokens for reasoning context
-                    client_config["max_completion_tokens"] = client_config.pop("max_tokens", None)
-                    return ChatOpenAI(**client_config)
-                elif question.llm == "openrouter":
-                    from langchain_openai import ChatOpenAI  # OpenRouter espone un'API OpenAI-compatibile
-                    client_config["max_completion_tokens"] = client_config.pop("max_tokens", None)
-                    return ChatOpenAI(**client_config)
-                elif question.llm == "anthropic":
-                    from langchain_anthropic import ChatAnthropic
-                    client_config["anthropic_api_key"] = client_config.pop("api_key", None)
-                    client_config["max_tokens"] = client_config.pop("max_tokens", None) # Anthropic uses max_tokens, not max_completion_tokens
-                    if hasattr(question, 'thinking') and question.thinking is not None:
-                        client_config["thinking"] = question.thinking
-                    strip_unsupported_anthropic_sampling_params(client_config.get("model"), client_config)
-                    return ChatAnthropic(**client_config)
-                elif question.llm == "deepseek":
-                    from langchain_deepseek import ChatDeepSeek
-                    # Deepseek uses max_tokens. Langchain DeepSeek model uses max_tokens not max_completion_tokens
-                    return ChatDeepSeek(**client_config)
-                elif question.llm == "vllm":
-                    from langchain_openai import ChatOpenAI # vLLM uses OpenAI compatible API
-                    client_config["max_completion_tokens"] = client_config.pop("max_tokens", None)
-                    return ChatOpenAI(**client_config)
-                else:
-                    logger.warning(f"Unknown LLM provider '{question.llm}' for reasoning, falling back to OpenAI")
-                    from langchain_openai import ChatOpenAI
-                    client_config["max_completion_tokens"] = client_config.pop("max_tokens", None)
-                    return ChatOpenAI(**client_config)
-
-            chat_model = TimedCache.get(
-                object_type="reasoning",
-                key=cache_key,
-                constructor=_creator
-            )
-
-            # Add chat_model agli kwargs
-            kwargs['chat_model'] = chat_model
-
-            # Chiama la funzione originale con i nuovi kwargs
-            return await func(question, *args, **kwargs)
-
-        except Exception as e:
-            logger.error(f"LLM initialization error: {e}", exc_info=True)
-            raise
-
-    return wrapper
-
-
 def inject_reason_llm_async(func: Callable) -> Callable:
     """
     Decorator asincrono per iniettare un LLM per reasoning utilizzando TimedCache.
@@ -1809,17 +1706,10 @@ async def _create_reasoning_llm_instance(question) -> Any:
             from langchain_anthropic import ChatAnthropic
             client_config["anthropic_api_key"] = client_config.pop("api_key", None)
 
-            # Aggiungi parametri specifici per Claude thinking
-            if thinking_config:
-                thinking_dict = {}
-                if thinking_config.type:
-                    thinking_dict["type"] = thinking_config.type
-                if thinking_config.budget_tokens:
-                    thinking_dict["budget_tokens"] = thinking_config.budget_tokens
-                if thinking_dict:
-                    client_config["thinking"] = thinking_dict
-
             strip_unsupported_anthropic_sampling_params(client_config.get("model"), client_config)
+            # thinking per model generation (adaptive / budget / effort / no sampling params)
+            apply_anthropic_thinking(client_config.get("model"), thinking_config, client_config,
+                                     effort_field="effort")  # langchain-anthropic 1.4: `effort` field
             return ChatAnthropic(**client_config)
 
         elif question.llm == "google":

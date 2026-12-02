@@ -38,15 +38,18 @@ class ReasoningConfig(BaseModel):
     )
 
     # Anthropic Claude specific
-    type: Optional[Literal["enabled", "disabled"]] = Field(
+    type: Optional[Literal["enabled", "disabled", "adaptive"]] = Field(
         default=None,
-        description="Anthropic Claude: Enable/disable thinking mode"
+        description="Anthropic Claude: thinking mode. 'adaptive' for Claude 4.6 and later (the model decides how "
+                    "much to think; depth via reasoning_effort). 'enabled' + budget_tokens for older models: on "
+                    "models that reject a budget (Claude 5.x, Opus 4.7/4.8) it is converted to 'adaptive'."
     )
     budget_tokens: Optional[int] = Field(
         default=None,
         ge=0,
         le=100000,
-        description="Anthropic Claude: Token budget for thinking (0-100000)"
+        description="Anthropic Claude: Token budget for thinking (0-100000), only with type 'enabled' on models "
+                    "that still accept it (ignored on Claude 5.x and Opus 4.7/4.8)"
     )
 
     # Google Gemini 2.5 specific
