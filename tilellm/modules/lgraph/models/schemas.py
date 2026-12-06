@@ -146,7 +146,7 @@ class LGraphHybridRequest(LGraphQARequest):
     namespace seeds the PPR (seed_chunk_ids), then vector-rank and PPR-rank are
     combined with Reciprocal Rank Fusion. Falls back to entity-only PPR (like
     plain /qa) when the vector search finds nothing."""
-    sparse_encoder: Union[str, TEIConfig, None] = Field(default="splade")
+    sparse_encoder: Union[str, TEIConfig, None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     search_type: str = Field(default="hybrid")
     vector_top_k: int = Field(
         default=10, ge=1, le=100,

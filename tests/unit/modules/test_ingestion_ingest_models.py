@@ -44,7 +44,7 @@ class TestDefaults:
         assert _req().hybrid is False
 
     def test_sparse_encoder_default(self):
-        assert _req().sparse_encoder == "splade"
+        assert _req().sparse_encoder == "auto"
 
     def test_engine_required(self):
         with pytest.raises(ValidationError):

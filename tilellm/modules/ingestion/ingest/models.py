@@ -32,7 +32,7 @@ class IngestConfig(BaseModel):
 
     embedding: Union[str, LlmEmbeddingModel] = Field(default="text-embedding-3-small")
     hybrid: bool = Field(default=False, description="If True, also generates sparse vectors.")
-    sparse_encoder: Union[str, TEIConfig, None] = Field(default="splade")
+    sparse_encoder: Union[str, TEIConfig, None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
 
     tags: Optional[List[str]] = Field(
         default=None,

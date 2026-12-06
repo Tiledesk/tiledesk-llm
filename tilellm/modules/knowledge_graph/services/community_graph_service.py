@@ -881,7 +881,7 @@ class CommunityGraphService:
             self,
             question: str,
             namespace: str,
-            sparse_encoder: Union[str, TEIConfig, None] = 'splade',
+            sparse_encoder: Union[str, TEIConfig, None] = 'auto',
             user_language: str = "the same language as the user's question",
             llm=None,
             vector_store_repo=None,

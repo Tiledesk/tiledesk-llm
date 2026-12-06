@@ -269,7 +269,10 @@ Indexes using hybrid search (vector + keyword).
 **Hybrid Parameters**:
 - `hybrid_batch_size`: Batch size for hybrid indexing (default: 10). For **local** sparse encoders (`splade`, `bge-m3`) this is treated as a hard cap on items per batch; the effective batch size is additionally bounded by a token-aware budget (`batch_size * max_seq_len ≤ token_budget_per_batch`, default 2048). See README → [Local Inference Performance](../README.md#local-inference-performance-crossencoder--sparse-encoders) for the full list of tunables. TEI sparse encoder and TEI reranker are unaffected — they use the fixed value.
 - `doc_batch_size`: Batch size for generate embeddings (default: 100)
-- `sparse_encoder`: Encoder type - `"splade"`, `"bge-m3"` or `"bm25"` (default: `"splade"`)
+- `sparse_encoder`: Encoder type - `"auto"`, `"splade"`, `"bge-m3"` or `"bm25"` (default: `"auto"`)
+- `"auto"` (default): on Qdrant the collection decides — `"bm25"` for a new or empty collection and for
+  a BM25 collection, `"splade"` for a collection already indexed without BM25 (the previous default), so
+  existing collections keep working unchanged. On Pinecone, Milvus and Redis `"auto"` is `"splade"`.
 - `"bm25"` (Qdrant only): BM25 term weights computed on CPU, with the IDF computed by the collection.
   The first BM25 write on an empty collection enables it; a collection already indexed with another
   encoder rejects `"bm25"`, and a BM25 collection rejects the other encoders (ingestion and queries).

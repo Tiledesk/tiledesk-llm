@@ -37,7 +37,7 @@ class TestLGraphHybridRequestModel:
 
         req = LGraphHybridRequest(question="q", namespace="ns", engine=_engine())
         assert req.search_type == "hybrid"
-        assert req.sparse_encoder == "splade"
+        assert req.sparse_encoder == "auto"
         assert req.vector_top_k == 10
         assert req.rrf_k == 60
 
