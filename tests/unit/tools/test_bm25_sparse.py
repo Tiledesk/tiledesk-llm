@@ -79,3 +79,35 @@ def test_other_encoders_rejected_on_bm25_collection(collection):
     with pytest.raises(ValueError):
         asyncio.run(ensure_sparse_modifier(client, name, "splade", write=False))
     asyncio.run(ensure_sparse_modifier(client, name, "bm25", write=False))   # coherent: ok
+
+
+# --- default "auto": the collection decides on Qdrant, the old default (splade) elsewhere ---
+
+def test_auto_is_splade_on_backends_without_idf():
+    assert without_bm25("auto") == "splade"
+
+
+def test_request_models_default_to_auto():
+    from tilellm.models import QuestionAnswer
+    from tilellm.models.llm import ItemSingle
+    assert QuestionAnswer.model_fields["sparse_encoder"].default == "auto"
+    assert ItemSingle.model_fields["sparse_encoder"].default == "auto"
+
+
+def test_auto_on_new_collection_writes_bm25(collection):
+    from tilellm.store.qdrant.qdrant_repository_local import ensure_sparse_modifier
+    client, name = collection
+    assert asyncio.run(ensure_sparse_modifier(client, name, "auto", write=True)) == "bm25"
+    modifier = client.get_collection(name).config.params.sparse_vectors["text-sparse"].modifier
+    assert str(modifier).lower().endswith("idf")
+    assert asyncio.run(ensure_sparse_modifier(client, name, "auto", write=False)) == "bm25"
+
+
+def test_auto_on_legacy_collection_stays_splade(collection):
+    from qdrant_client import models
+    from tilellm.store.qdrant.qdrant_repository_local import ensure_sparse_modifier
+    client, name = collection
+    client.upsert(name, [models.PointStruct(id=1, vector={"text-dense": [1, 0]}, payload={})])
+    assert asyncio.run(ensure_sparse_modifier(client, name, "auto", write=True)) == "splade"
+    assert asyncio.run(ensure_sparse_modifier(client, name, "auto", write=False)) == "splade"
+    assert client.get_collection(name).config.params.sparse_vectors["text-sparse"].modifier is None

@@ -171,8 +171,8 @@ class ItemSingle(BaseModel):
     hybrid_batch_size: Optional[int] = Field(default=10)
     doc_batch_size: Optional[int] = Field(default=100)
     sparse_encoder: Union[str, TEIConfig, None] = Field(
-        default="splade"
-    )  # spade|bge-m3 or TEIConfig
+        default="auto"
+    )  # auto|splade|bge-m3|bm25 or TEIConfig; auto: Qdrant collection decides (bm25 when new), elsewhere splade
     gptkey: SecretStr | None = None
     scrape_type: ScrapeType = Field(default=ScrapeType.UNSTRUCTURED)
     embedding: Union[str, LlmEmbeddingModel] = Field(default="text-embedding-3-small")
@@ -317,7 +317,7 @@ class QuestionAnswer(BaseModel):
         default=None,
         description="Reasoning configuration for advanced models (GPT-5, Claude 4/4.5, Gemini 2.5/3.0, DeepSeek)",
     )
-    sparse_encoder: Union[str, "TEIConfig", None] = Field(default="splade")  # bge-m3
+    sparse_encoder: Union[str, "TEIConfig", None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     temperature: float = Field(default=0.0)
     top_k: int = Field(default=5)
     max_tokens: int = Field(default=512)

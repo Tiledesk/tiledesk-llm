@@ -615,7 +615,9 @@ class TiledeskSparseEncoders:
              self.model_name = "tei_" + model_name.url
              self.config = model_name
         else:
-            self.model_name = model_name.lower()
+            # "auto" reaching here was not resolved by a Qdrant collection: the old default
+            self.model_name = without_bm25(model_name.lower()) if model_name.lower() == DEFAULT_SPARSE_ENCODER \
+                else model_name.lower()
             self.config = None
 
         self.encoder = self._get_cached_encoder(self.model_name, self.config)
@@ -714,8 +716,17 @@ class TiledeskSparseEncoders:
         cuda_empty_cache_safe()
 
 
+DEFAULT_SPARSE_ENCODER = "auto"   # Qdrant: decided by the collection (bm25 when new); elsewhere splade
+
+
 def without_bm25(model_name):
-    """BM25 needs the IDF that only a Qdrant collection computes: other backends get BGE-M3."""
+    """Encoder for a backend without collection-side IDF (Pinecone, Milvus, Redis).
+
+    "auto" keeps the old default (splade); BM25 needs the IDF only a Qdrant collection computes, so
+    "bm25" becomes BGE-M3.
+    """
+    if model_name == DEFAULT_SPARSE_ENCODER:
+        return "splade"
     if model_name == "bm25":
         logging.getLogger(__name__).warning("sparse_encoder 'bm25' is Qdrant-only: using 'bge-m3' on this backend")
         return "bge-m3"

@@ -365,7 +365,7 @@ class ComplianceRequestV2(BaseModel):
     namespace: str
     engine: Engine
     embedding: Union[str, LlmEmbeddingModel] = Field(default="text-embedding-3-small")
-    sparse_encoder: Union[str, TEIConfig, None] = Field(default="splade")
+    sparse_encoder: Union[str, TEIConfig, None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     top_k: int = Field(default=8)
     search_type: str = Field(default="similarity")
 
@@ -978,7 +978,7 @@ class BulkComplianceRequestV2(BaseModel):
     # Retrieval / engine (namespace arriva da ciascun operatore)
     engine: Engine
     embedding: Union[str, LlmEmbeddingModel] = Field(default="text-embedding-3-small")
-    sparse_encoder: Union[str, TEIConfig, None] = Field(default="splade")
+    sparse_encoder: Union[str, TEIConfig, None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     top_k: int = Field(default=8)
     search_type: str = Field(default="similarity")
 

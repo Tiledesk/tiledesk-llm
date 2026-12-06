@@ -170,7 +170,7 @@ class ComplianceRequest(BaseModel):
     namespace: str
     engine: Engine
     embedding: Union[str,LlmEmbeddingModel] = Field(default_factory=lambda: "text-embedding-3-small")
-    sparse_encoder: Union[str, "TEIConfig", None] = Field(default="splade") #bge-m3
+    sparse_encoder: Union[str, "TEIConfig", None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     top_k: int = Field(default=8, description="Chunks retrieved per requirement.")
 
     # LLM (for judgment) — fields mirror QuestionAnswer so @inject_llm_chat_async works directly

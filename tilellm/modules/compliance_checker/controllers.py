@@ -104,7 +104,7 @@ class AskComplianceRequest(BaseModel):
     namespace: str
     engine: Engine
     embedding: Union[str, LlmEmbeddingModel] = Field(default="text-embedding-3-small")
-    sparse_encoder: Union[str, TEIConfig, None] = Field(default="splade")
+    sparse_encoder: Union[str, TEIConfig, None] = Field(default="auto")  # Qdrant: the collection decides (bm25 when new); elsewhere splade
     gptkey: Optional[SecretStr] = Field(default=None)
     model: Union[str, LlmEmbeddingModel] = Field(default="gpt-4o-mini")
     llm: Optional[str] = Field(default="openai")
