@@ -25,7 +25,7 @@ async def run_leiden(
     index_name: str,
     resolution: float = 1.0,
     min_community_size: int = 3,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> Dict[str, Any]:
     """
     Run Leiden clustering on LEntity nodes (CO_OCCURS graph) and persist

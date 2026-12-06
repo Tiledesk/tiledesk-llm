@@ -69,6 +69,8 @@ RUN python -m nltk.downloader punkt punkt_tab averaged_perceptron_tagger average
 # Download Models (always for 'all' configuration)
 RUN python -c "from transformers import AutoModelForSequenceClassification; AutoModelForSequenceClassification.from_pretrained('naver/splade-cocondenser-ensembledistil');"
 RUN python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2');"
+# lgraph NER model (default ner_backend)
+RUN python -c "import importlib.util as u; u.find_spec('gliner') and __import__('gliner').GLiNER.from_pretrained('urchade/gliner_multi-v2.1')"
 
 EXPOSE 8000 3009
 RUN chmod +x /tiledesk-llm/entrypoint.sh

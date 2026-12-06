@@ -17,10 +17,10 @@ from tilellm.modules.lgraph.services.graph_builder import make_graph_name
 
 
 class TestMakeGraphNameBackend:
-    def test_default_backend_name_unchanged(self):
-        """No ner_backend arg at all — every pre-A5 caller — must match the
-        pre-existing naming exactly (backward compatibility)."""
-        assert make_graph_name("aslbari", "determine-asl-puglia") == "lgraph_aslbari_determine-asl-puglia"
+    def test_default_backend_is_gliner(self):
+        """GLiNER is the default: graphs built without ner_backend get the _gliner suffix;
+        old spaCy graphs keep their unsuffixed name and are reached with ner_backend="spacy"."""
+        assert make_graph_name("aslbari", "determine-asl-puglia") == "lgraph_aslbari_determine-asl-puglia_gliner"
 
     def test_explicit_spacy_backend_name_unchanged(self):
         assert make_graph_name("aslbari", "determine-asl-puglia", "spacy") == "lgraph_aslbari_determine-asl-puglia"

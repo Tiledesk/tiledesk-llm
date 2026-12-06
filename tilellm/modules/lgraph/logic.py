@@ -789,7 +789,7 @@ async def _summarize_communities_lgraph_core(
 # DELETE
 # ---------------------------------------------------------------------------
 
-async def delete_lgraph(namespace: str, index_name: str, ner_backend: str = "spacy") -> LGraphDeleteResponse:
+async def delete_lgraph(namespace: str, index_name: str, ner_backend: str = "gliner") -> LGraphDeleteResponse:
     gname = make_graph_name(namespace, index_name, ner_backend)
     falkor = _get_falkor_repo()
     ok = await falkor.delete_graph(gname)
@@ -809,7 +809,7 @@ async def get_lgraph_network(
     index_name: str,
     node_limit: int = 500,
     edge_limit: int = 2000,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> LGraphNetworkResponse:
     gname = make_graph_name(namespace, index_name, ner_backend)
     falkor = _get_falkor_repo()

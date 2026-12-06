@@ -58,6 +58,9 @@ COPY --from=node-builder /usr/src/app /usr/src/app
 # Copy application source code
 COPY . .
 
+# lgraph NER model (default ner_backend)
+RUN python -c "import importlib.util as u; u.find_spec('gliner') and __import__('gliner').GLiNER.from_pretrained('urchade/gliner_multi-v2.1')"
+
 
 EXPOSE 8000 3009
 RUN chmod +x /tiledesk-llm/entrypoint.sh
