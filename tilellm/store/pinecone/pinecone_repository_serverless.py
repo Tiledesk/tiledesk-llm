@@ -45,7 +45,7 @@ from langchain_core.documents import Document
 import json
 import logging
 
-from tilellm.tools.sparse_encoders import TiledeskSparseEncoders
+from tilellm.tools.sparse_encoders import TiledeskSparseEncoders, without_bm25
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +160,7 @@ class PineconeRepositoryServerless(PineconeRepositoryBase):
 
         # Use sparse_encoder presence as the hybrid signal (consistent with aadd_documents / Qdrant).
         if sparse_encoder_param is not None:
-            sparse_encoder = TiledeskSparseEncoders(sparse_encoder_param)
+            sparse_encoder = TiledeskSparseEncoders(without_bm25(sparse_encoder_param))
             # Hybrid search requires dotproduct metric — align cache key with aadd_documents write path
             if (question_answer.engine.metric or "cosine").lower() != "dotproduct":
                 question_answer.engine.metric = "dotproduct"
@@ -203,7 +203,7 @@ class PineconeRepositoryServerless(PineconeRepositoryBase):
             if question_answer.search_type == 'hybrid':
                 emb_dimension = await self.get_embeddings_dimension(question_answer.embedding)
                 logger.debug(f"emb dimension {emb_dimension}")
-                sparse_encoder = TiledeskSparseEncoders(question_answer.sparse_encoder)
+                sparse_encoder = TiledeskSparseEncoders(without_bm25(question_answer.sparse_encoder))
                 index = await vector_store.async_index
                 sparse_vector = await sparse_encoder.aencode_queries(question_answer.question)
                 dense_vector = await embedding_obj.aembed_query(question_answer.question)
@@ -484,7 +484,7 @@ class PineconeRepositoryServerless(PineconeRepositoryBase):
             contents = [chunk.page_content for chunk in chunks]
             total_tokens, cost = self.calc_embedding_cost(chunks, item.embedding)
 
-            sparse_encoder = TiledeskSparseEncoders(item.sparse_encoder)
+            sparse_encoder = TiledeskSparseEncoders(without_bm25(item.sparse_encoder))
 
             doc_sparse_vectors = await sparse_encoder.aencode_documents(contents, item.hybrid_batch_size)
 
@@ -780,7 +780,7 @@ class PineconeRepositoryServerless(PineconeRepositoryBase):
                     f"Overriding to 'dotproduct' as required by Pinecone serverless hybrid search."
                 )
                 engine.metric = "dotproduct"
-            sparse_encoder_obj = TiledeskSparseEncoders(sparse_encoder)
+            sparse_encoder_obj = TiledeskSparseEncoders(without_bm25(sparse_encoder))
             logger.info(f"Adding {len(documents)} documents to namespace '{namespace}' with hybrid embeddings (Serverless).")
         else:
             sparse_encoder_obj = None
