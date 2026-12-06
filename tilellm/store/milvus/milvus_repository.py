@@ -39,7 +39,7 @@ from tilellm.shared.utility import _hash_api_key
 from tilellm.store.vector_store_repository import VectorStoreRepository, VectorStoreIndexingError
 from tilellm.tools.document_tools import fetch_documents, calc_embedding_cost, \
     get_content_by_url, load_document, handle_regex_custom_chunk, _extract_file_name, chunk_source
-from tilellm.tools.sparse_encoders import TiledeskSparseEncoders
+from tilellm.tools.sparse_encoders import TiledeskSparseEncoders, without_bm25
 from tilellm.modules.ingestion.text_processor import process_auto_detected_text
 
 logger = logging.getLogger(__name__)
@@ -699,7 +699,7 @@ class MilvusRepository(VectorStoreRepository):
             total_tokens, cost = calc_embedding_cost(chunks, item.embedding)
 
             # Generate sparse vectors
-            sparse_encoder = TiledeskSparseEncoders(item.sparse_encoder)
+            sparse_encoder = TiledeskSparseEncoders(without_bm25(item.sparse_encoder))
             doc_sparse_vectors = await sparse_encoder.aencode_documents(
                 contents,
                 item.hybrid_batch_size,
@@ -768,7 +768,7 @@ class MilvusRepository(VectorStoreRepository):
                 # Hybrid search with dense + sparse vectors
                 emb_dimension = await self.get_embeddings_dimension(question_answer.embedding)
                 logger.debug(f"emb_dimension: {emb_dimension}")
-                sparse_encoder = TiledeskSparseEncoders(question_answer.sparse_encoder)
+                sparse_encoder = TiledeskSparseEncoders(without_bm25(question_answer.sparse_encoder))
                 
                 # Generate sparse and dense vectors for query
                 sparse_vector = await sparse_encoder.aencode_queries(question_answer.question)
@@ -1267,7 +1267,7 @@ class MilvusRepository(VectorStoreRepository):
         
         # Initialize sparse encoder only if sparse is enabled
         if self.sparse_enabled and question_answer.sparse_encoder:
-            sparse_encoder = TiledeskSparseEncoders(question_answer.sparse_encoder)
+            sparse_encoder = TiledeskSparseEncoders(without_bm25(question_answer.sparse_encoder))
         else:
             sparse_encoder = None
             if question_answer.search_type == 'hybrid':

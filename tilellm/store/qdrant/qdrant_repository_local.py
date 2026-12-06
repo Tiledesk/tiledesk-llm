@@ -384,11 +384,13 @@ class QdrantRepository(VectorStoreRepository):
     async def aadd_documents(self, engine: Engine, documents: List[Document], namespace: str, embedding_model: any, sparse_encoder: Union[str, TEIConfig, None] = None, **kwargs):
         logger.info(f"Adding {len(documents)} documents to namespace '{namespace}' with hybrid embeddings.")
 
+        sparse_name = sparse_encoder
         sparse_encoder = TiledeskSparseEncoders(sparse_encoder) if sparse_encoder is not None else None
         # 1. Get Qdrant Client
         cached_vs_wrapper = await self.create_index_cache_wrapper(engine, embedding_model, await self.get_embeddings_dimension(embedding_model))
         qdrant_client = await cached_vs_wrapper.get_client()
         collection_name = engine.index_name
+        await ensure_sparse_modifier(qdrant_client, collection_name, sparse_name, write=True)
 
         try:
             # 1.5 Create payload indexes if they don't exist
@@ -656,6 +658,7 @@ class QdrantRepository(VectorStoreRepository):
         sparse_encoder = TiledeskSparseEncoders(question_answer.sparse_encoder)
         vector_store = await self.create_index(question_answer.engine, llm_embeddings, emb_dimension, embedding_config_key)
         index = vector_store.client
+        await ensure_sparse_modifier(index, question_answer.engine.index_name, question_answer.sparse_encoder, write=False)
 
         return emb_dimension, sparse_encoder, index
 
@@ -930,6 +933,7 @@ class QdrantRepository(VectorStoreRepository):
             contents = [chunk.page_content for chunk in chunks]
             total_tokens, cost = calc_embedding_cost(chunks, item.embedding)
 
+            await ensure_sparse_modifier(qdrant_client, item.engine.index_name, item.sparse_encoder, write=True)
             sparse_encoder = TiledeskSparseEncoders(item.sparse_encoder)
 
             doc_sparse_vectors = await sparse_encoder.aencode_documents(contents, item.hybrid_batch_size)
@@ -985,6 +989,8 @@ class QdrantRepository(VectorStoreRepository):
             if question_answer.search_type == 'hybrid':
                 emb_dimension = await self.get_embeddings_dimension(question_answer.embedding)
                 logger.debug(f"emb_dimension: {emb_dimension}")
+                await ensure_sparse_modifier(vector_store.client, question_answer.engine.index_name,
+                                             question_answer.sparse_encoder, write=False)
                 sparse_encoder = TiledeskSparseEncoders(question_answer.sparse_encoder)
                 index = vector_store.client
                 sparse_vector = await sparse_encoder.aencode_queries(question_answer.question)
@@ -2040,3 +2046,30 @@ async def _create_vector_store_instance(engine, embeddings, emb_dimension) -> Ca
     # Esegue un warm-up per creare il client e la collection se necessario
     await cached_vs._ensure_client()
     return cached_vs
+
+_sparse_checked: set = set()
+
+
+async def ensure_sparse_modifier(client, collection_name: str, sparse_encoder, write: bool) -> None:
+    """IDF modifier on "text-sparse" <=> BM25 encoder; otherwise sparse scores are meaningless, silently.
+
+    The first BM25 write on an empty collection turns IDF on; any other mismatch is an error.
+    Checked once per client and collection per process.
+    """
+    bm25 = sparse_encoder == "bm25"
+    key = (id(client), collection_name, bm25)
+    if sparse_encoder is None or key in _sparse_checked:
+        return
+    info = await asyncio.to_thread(client.get_collection, collection_name)
+    params = (info.config.params.sparse_vectors or {}).get("text-sparse")
+    has_idf = params is not None and params.modifier == models.Modifier.IDF
+    if bm25 and not has_idf:
+        if not (write and not info.points_count):
+            raise ValueError(f"Collection '{collection_name}' is not indexed with sparse_encoder 'bm25'")
+        await asyncio.to_thread(
+            client.update_collection, collection_name,
+            sparse_vectors_config={"text-sparse": models.SparseVectorParams(modifier=models.Modifier.IDF)})
+    elif not bm25 and has_idf:
+        raise ValueError(f"Collection '{collection_name}' is indexed with sparse_encoder 'bm25', "
+                         f"not '{sparse_encoder}'")
+    _sparse_checked.add(key)

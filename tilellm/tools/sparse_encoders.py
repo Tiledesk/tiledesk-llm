@@ -1,7 +1,8 @@
 from threading import Lock
 from typing import Dict, Optional, Union, List, TYPE_CHECKING
 import logging
-from collections import OrderedDict
+import os
+from collections import Counter, OrderedDict
 
 if TYPE_CHECKING:
     from tilellm.models.llm import TEIConfig
@@ -559,6 +560,42 @@ class TEISparseEncoder:
 # LRU encoder cache (process-wide singleton)
 # =============================================================================
 
+class TiledeskBM25:
+    """BM25 term weights; the IDF is applied by the Qdrant collection (sparse modifier IDF).
+
+    Documents: saturated term frequency per stemmed token; queries: 1.0 per token. Token ids are
+    mmh3 hashes, so there is no vocabulary to fit. Language from BM25_LANGUAGE (Snowball name).
+    ponytail: fixed average length (as fastembed's Bm25) and no stopword list (IDF damps them);
+    the language must be the same at ingestion and query time.
+    """
+    K1, B, AVG_LEN = 1.2, 0.75, 256
+
+    def __init__(self, language: Optional[str] = None):
+        import re
+        import mmh3                                       # both via pinecone-text ('ml' extra)
+        from nltk.stem.snowball import SnowballStemmer
+        self.language = (language or os.environ.get("BM25_LANGUAGE", "italian")).lower()
+        self._stem = SnowballStemmer(self.language).stem
+        self._words = re.compile(r"\w+", re.UNICODE).findall
+        self._hash = mmh3.hash
+
+    def _tokens(self, text: str) -> List[int]:
+        return [self._hash(self._stem(w), signed=False) for w in self._words(text.lower())]
+
+    def encode_documents(self, contents: List[str], batch_size: Optional[int] = None) -> List[Dict[str, List]]:
+        out = []
+        for text in contents:
+            tokens = self._tokens(text)
+            norm = self.K1 * (1 - self.B + self.B * len(tokens) / self.AVG_LEN)
+            tf = Counter(tokens)
+            out.append({"indices": list(tf), "values": [f * (self.K1 + 1) / (f + norm) for f in tf.values()]})
+        return out
+
+    def encode_queries(self, query: str) -> Dict[str, List]:
+        indices = list(dict.fromkeys(self._tokens(query)))
+        return {"indices": indices, "values": [1.0] * len(indices)}
+
+
 class TiledeskSparseEncoders:
     """
     LRU cache for sparse encoders (max 2 models).
@@ -600,6 +637,8 @@ class TiledeskSparseEncoders:
                 return encoder
 
             # Cache miss — load new encoder
+            if model_name == "bm25":
+                return TiledeskBM25()   # cheap, CPU only: kept out of the GPU-model LRU
             if config and hasattr(config, "provider") and config.provider == "tei":
                 cls._logger.info("Creating new TEISparseEncoder instance")
                 encoder = TEISparseEncoder(config)
@@ -614,7 +653,7 @@ class TiledeskSparseEncoders:
                 cls._logger.info("Creating new BGEM3 instance")
                 encoder = TiledeskBGEM3()
             else:
-                raise ValueError(f"Unsupported model: {model_name}. Use 'splade', 'bge-m3' or TEIConfig.")
+                raise ValueError(f"Unsupported model: {model_name}. Use 'splade', 'bge-m3', 'bm25' or TEIConfig.")
 
             # LRU eviction — properly release VRAM on evicted model
             if len(cls._encoder_cache) >= cls._max_cache_size:
@@ -653,7 +692,7 @@ class TiledeskSparseEncoders:
         import asyncio
         if not self.encoder:
             raise ValueError("Encoder not initialized")
-        if isinstance(self.encoder, TEISparseEncoder):
+        if isinstance(self.encoder, (TEISparseEncoder, TiledeskBM25)):
             return await asyncio.to_thread(self.encoder.encode_documents, contents, batch_size)
         return await run_on_gpu(self.encoder.encode_documents, contents, batch_size)
 
@@ -662,7 +701,7 @@ class TiledeskSparseEncoders:
         import asyncio
         if not self.encoder:
             raise ValueError("Encoder not initialized")
-        if isinstance(self.encoder, TEISparseEncoder):
+        if isinstance(self.encoder, (TEISparseEncoder, TiledeskBM25)):
             return await asyncio.to_thread(self.encoder.encode_queries, query)
         return await run_on_gpu(self.encoder.encode_queries, query)
 
@@ -673,3 +712,11 @@ class TiledeskSparseEncoders:
         with cls._cache_lock:
             cls._encoder_cache.clear()
         cuda_empty_cache_safe()
+
+
+def without_bm25(model_name):
+    """BM25 needs the IDF that only a Qdrant collection computes: other backends get BGE-M3."""
+    if model_name == "bm25":
+        logging.getLogger(__name__).warning("sparse_encoder 'bm25' is Qdrant-only: using 'bge-m3' on this backend")
+        return "bge-m3"
+    return model_name

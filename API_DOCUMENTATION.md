@@ -269,7 +269,12 @@ Indexes using hybrid search (vector + keyword).
 **Hybrid Parameters**:
 - `hybrid_batch_size`: Batch size for hybrid indexing (default: 10). For **local** sparse encoders (`splade`, `bge-m3`) this is treated as a hard cap on items per batch; the effective batch size is additionally bounded by a token-aware budget (`batch_size * max_seq_len ≤ token_budget_per_batch`, default 2048). See README → [Local Inference Performance](../README.md#local-inference-performance-crossencoder--sparse-encoders) for the full list of tunables. TEI sparse encoder and TEI reranker are unaffected — they use the fixed value.
 - `doc_batch_size`: Batch size for generate embeddings (default: 100)
-- `sparse_encoder`: Encoder type - `"splade"` or `"bge-m3"` (default: `"splade"`)
+- `sparse_encoder`: Encoder type - `"splade"`, `"bge-m3"` or `"bm25"` (default: `"splade"`)
+- `"bm25"` (Qdrant only): BM25 term weights computed on CPU, with the IDF computed by the collection.
+  The first BM25 write on an empty collection enables it; a collection already indexed with another
+  encoder rejects `"bm25"`, and a BM25 collection rejects the other encoders (ingestion and queries).
+  The same encoder must be used for ingestion and queries. Stemming language: `BM25_LANGUAGE`.
+  On Pinecone and Milvus `"bm25"` falls back to `"bge-m3"`.
 
 **Note on local GPU inference**: When `sparse_encoder` is `"splade"` or `"bge-m3"` and no TEI endpoint is configured (`TEI_SPARSE_ENCODER_URL` unset), the encoder is loaded and run locally. Local encoders automatically apply fp16 (Splade), warmup on load, a process-wide GPU lock shared with the reranker, token-budget batching, and CUDA OOM recovery with budget halving. These behaviors are not per-request — they are class-level defaults in `tilellm/tools/sparse_encoders.py`.
 

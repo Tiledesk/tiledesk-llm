@@ -497,6 +497,11 @@ class _SlowQdrant:
         return SimpleNamespace(points=[SimpleNamespace(id="p1", payload={"page_content": "ciao",
                                                                             "metadata": {"source": "s"}})])
 
+    def get_collection(self, collection_name):
+        time.sleep(0.3)
+        from types import SimpleNamespace
+        return SimpleNamespace(points_count=1, config=SimpleNamespace(params=SimpleNamespace(sparse_vectors={})))
+
 
 async def _max_loop_lag(coro):
     lag = [0.0]
