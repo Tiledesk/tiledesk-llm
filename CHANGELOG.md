@@ -7,6 +7,21 @@
 
 
 ---
+## [2026-12-06]
+### 0.13.1-rc6 chore: PDF libraries update; fix: embedding timeouts, reranker scores, graph extraction
+
+- **PDF libraries update**: text extraction, page analysis and page rendering run on updated PDF libraries.
+  Multi-column pages keep their columns apart, PDF processing is safe under concurrent requests, and the
+  `mineru` value of `pdf_options.converter` is no longer available (use `docling`).
+- **Embeddings**: PDF ingestion with a TEI embedding server no longer fails with a timeout when the server is
+  under load (the timeout was 5 seconds instead of 60).
+- **Reranker**: each score is paired with its own document, also when the reranking server returns them in a
+  different order; GPU reranking runs on the shared GPU worker.
+- **Graph**: entity extraction from PDFs and from GraphRAG documents works again (it was silently skipped);
+  `GET /api/kg-falkor/nodes/search` is no longer captured by `/api/kg-falkor/nodes/{node_id}`.
+- **Tables**: HTML tables are read correctly with pandas 3; pages left empty by `regex_custom` are skipped.
+
+---
 ## [2026-12-02]
 ### 0.13.1-rc5 feat: streaming with tools; fix: Claude 4.6+ thinking
 
