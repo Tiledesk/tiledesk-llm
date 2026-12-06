@@ -39,7 +39,9 @@ class TEIEmbeddings(Embeddings):
         # Used when no shared client was given (the /api/qa path) or it belongs to another loop:
         # one per event loop, instead of a new client — SSL setup on the loop + new connection —
         # for every embedding call.
-        self._loop_client = LoopBound(cookieless_async_client)
+        # Same timeout as the other embedding clients: httpx's 5 s default made a 32-chunk batch on a
+        # loaded CPU TEI fail with ReadTimeout (PDF ingestion has no shared client and always lands here).
+        self._loop_client = LoopBound(lambda: cookieless_async_client(timeout=httpx.Timeout(60.0)))
 
     async def _acall(self, inputs, use_shared_client: bool = True):
         url = f"{self.base_url}/embed"
