@@ -72,12 +72,12 @@ def mock_playwright_no_table(monkeypatch):
 class TestChromiumLoaderTableExtraction:
     @pytest.mark.asyncio
     async def test_table_docs_appended_after_transformer(self, mock_playwright_with_table):
-        from langchain_community.document_transformers import Html2TextTransformer
+        from tilellm.tools.document_tools import TrafilaturaMarkdownTransformer
         from tilellm.tools.document_tools import handle_chromium_loader
 
         docs = await handle_chromium_loader(
             urls=["https://example.com/catalog"],
-            transformer=Html2TextTransformer(),
+            transformer=TrafilaturaMarkdownTransformer(),
         )
 
         element_types = [d.metadata.get("element_type") for d in docs]
@@ -85,12 +85,12 @@ class TestChromiumLoaderTableExtraction:
 
     @pytest.mark.asyncio
     async def test_table_doc_has_col_names(self, mock_playwright_with_table):
-        from langchain_community.document_transformers import Html2TextTransformer
+        from tilellm.tools.document_tools import TrafilaturaMarkdownTransformer
         from tilellm.tools.document_tools import handle_chromium_loader
 
         docs = await handle_chromium_loader(
             urls=["https://example.com/catalog"],
-            transformer=Html2TextTransformer(),
+            transformer=TrafilaturaMarkdownTransformer(),
         )
 
         table_docs = [d for d in docs if d.metadata.get("element_type") == "table"]
@@ -99,12 +99,12 @@ class TestChromiumLoaderTableExtraction:
 
     @pytest.mark.asyncio
     async def test_table_doc_contains_markdown(self, mock_playwright_with_table):
-        from langchain_community.document_transformers import Html2TextTransformer
+        from tilellm.tools.document_tools import TrafilaturaMarkdownTransformer
         from tilellm.tools.document_tools import handle_chromium_loader
 
         docs = await handle_chromium_loader(
             urls=["https://example.com/catalog"],
-            transformer=Html2TextTransformer(),
+            transformer=TrafilaturaMarkdownTransformer(),
         )
 
         table_docs = [d for d in docs if d.metadata.get("element_type") == "table"]
@@ -114,12 +114,12 @@ class TestChromiumLoaderTableExtraction:
 
     @pytest.mark.asyncio
     async def test_no_table_in_html_returns_no_table_docs(self, mock_playwright_no_table):
-        from langchain_community.document_transformers import Html2TextTransformer
+        from tilellm.tools.document_tools import TrafilaturaMarkdownTransformer
         from tilellm.tools.document_tools import handle_chromium_loader
 
         docs = await handle_chromium_loader(
             urls=["https://example.com/no-table"],
-            transformer=Html2TextTransformer(),
+            transformer=TrafilaturaMarkdownTransformer(),
         )
 
         table_docs = [d for d in docs if d.metadata.get("element_type") == "table"]
@@ -127,12 +127,12 @@ class TestChromiumLoaderTableExtraction:
 
     @pytest.mark.asyncio
     async def test_text_docs_still_returned_alongside_table(self, mock_playwright_with_table):
-        from langchain_community.document_transformers import Html2TextTransformer
+        from tilellm.tools.document_tools import TrafilaturaMarkdownTransformer
         from tilellm.tools.document_tools import handle_chromium_loader
 
         docs = await handle_chromium_loader(
             urls=["https://example.com/catalog"],
-            transformer=Html2TextTransformer(),
+            transformer=TrafilaturaMarkdownTransformer(),
         )
 
         text_docs = [d for d in docs if d.metadata.get("element_type") != "table"]

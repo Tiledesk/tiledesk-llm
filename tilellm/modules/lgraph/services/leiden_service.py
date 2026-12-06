@@ -1,22 +1,17 @@
 """
 Leiden community detection on the LEntity CO_OCCURS graph stored in FalkorDB.
 
-Reads only LEntity nodes and CO_OCCURS edges (NPMI-weighted), builds an igraph
-Graph, runs g.community_leiden(), then writes community_id back to each LEntity node.
+Reads only LEntity nodes and CO_OCCURS edges (NPMI-weighted), runs Leiden
+(tilellm.shared.leiden, graspologic-native), then writes community_id back to each LEntity node.
 """
 import logging
 from typing import Any, Dict
 
+from tilellm.shared.leiden import leiden_partition
+
 from .graph_builder import make_graph_name
 
 logger = logging.getLogger(__name__)
-
-try:
-    import igraph as ig
-    IGRAPH_AVAILABLE = True
-except ImportError:
-    IGRAPH_AVAILABLE = False
-    ig = None  # type: ignore
 
 
 async def run_leiden(
@@ -37,12 +32,6 @@ async def run_leiden(
 
     Returns a stats dict: graph_name, community_count, entities_updated.
     """
-    if not IGRAPH_AVAILABLE:
-        raise ImportError(
-            "igraph is required for Leiden clustering. "
-            "Install with: pip install igraph"
-        )
-
     graph_name = make_graph_name(namespace, index_name, ner_backend)
 
     # ---- 1. Load LEntity nodes --------------------------------------------
@@ -68,7 +57,7 @@ async def run_leiden(
         graph_name=graph_name,
     )
 
-    # ---- 3. Build igraph --------------------------------------------------
+    # ---- 3. Build the edge list -------------------------------------------
     fid_to_idx = {int(r["fid"]): i for i, r in enumerate(node_rows)}
     idx_to_fid = {i: int(r["fid"]) for i, r in enumerate(node_rows)}
 
@@ -81,15 +70,8 @@ async def run_leiden(
             edge_list.append((src_idx, tgt_idx))
             weights.append(float(e.get("weight") or 1.0))
 
-    g = ig.Graph(len(node_rows), edge_list)  # type: ignore
-    g.es["weight"] = weights if weights else [1.0] * len(edge_list)
-
     # ---- 4. Run Leiden ----------------------------------------------------
-    partition = g.community_leiden(
-        objective_function="modularity",
-        weights="weight",
-        resolution_parameter=resolution,
-    )
+    partition = leiden_partition(len(node_rows), edge_list, weights, resolution=resolution)
     logger.info(
         f"[leiden] '{graph_name}': {len(partition)} communities "
         f"(res={resolution}, nodes={len(node_rows)}, edges={len(edge_list)})"

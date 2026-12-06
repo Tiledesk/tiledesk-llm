@@ -7,12 +7,8 @@ import pyarrow.parquet as pq
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from io import BytesIO
-try:
-    import igraph as ig
-    IGRAPH_AVAILABLE = True
-except ImportError:
-    IGRAPH_AVAILABLE = False
 
+from tilellm.shared.leiden import leiden_partition
 from tilellm.store.graph import BaseGraphRepository
 from tilellm.shared.llm_utils import extract_llm_text
 
@@ -104,11 +100,9 @@ class ClusterService:
 
     async def perform_clustering_leiden(self, level: int = 0, namespace: str = "default", index_name: Optional[str] = None, engine_name: Optional[str] = None, engine_type: Optional[str] = None, resolution: float = 1.0, graph_name: Optional[str] = None, min_community_size: int = 8):
         """
-        Esegue il clustering usando Leiden (via igraph) per una maggiore efficienza e modularità.
+        Esegue il clustering usando Leiden (graspologic-native) per una maggiore efficienza e modularità.
         Supporta 'resolution' per il clustering gerarchico (1.0 = fine/specifico, <1.0 = coarse/generale).
         """
-        if not IGRAPH_AVAILABLE:
-            raise ImportError("igraph library is not installed. Please install it to use Leiden clustering.")
 
         logger.info(f"Starting Leiden clustering for namespace: {namespace}, level: {level}, resolution: {resolution}")
 
@@ -121,47 +115,24 @@ class ClusterService:
              logger.warning("No nodes found for clustering.")
              return {"status": "empty", "reports_created": 0, "reports": []}
 
-        # 2. Algoritmo Leiden con igraph
-        # Creiamo una mappatura ID -> Indice (igraph usa indici interi 0..N)
+        # 2. Leiden (tilellm.shared.leiden, graspologic-native): communities as lists of node indices
         id_map = {node['id']: i for i, node in enumerate(nodes)}
-        
-        # Lista di tuple (int, int) per gli archi
-        # Filtriamo archi che potrebbero puntare a nodi non recuperati
         edge_list = []
+        typed_edges = []
         for e in rels:
             if e['source_id'] in id_map and e['target_id'] in id_map:
-                edge_list.append((id_map[e['source_id']], id_map[e['target_id']]))
-        
-        # Crea il grafo igraph
-        g = ig.Graph(len(nodes), edge_list)
-        
-        # Salviamo le proprietà nel grafo igraph
-        g.vs["original_id"] = [n['id'] for n in nodes]
-        
-        descriptions = []
-        names = []
-        for n in nodes:
-            props = n.get('properties', {})
-            descriptions.append(props.get('description', ''))
-            names.append(props.get('name', ''))
-        
-        g.vs["description"] = descriptions
-        g.vs["name"] = names
-        
-        # Edge types
-        edge_types = []
-        for e in rels:
-             if e['source_id'] in id_map and e['target_id'] in id_map:
-                 edge_types.append(e.get('type', 'RELATED'))
-        g.es["type"] = edge_types
+                i, j = id_map[e['source_id']], id_map[e['target_id']]
+                edge_list.append((i, j))
+                typed_edges.append((i, j, e.get('type', 'RELATED')))
+        props = [n.get('properties', {}) for n in nodes]
+        g = {
+            "original_id": [n['id'] for n in nodes],
+            "name": [pr.get('name', '') for pr in props],
+            "description": [pr.get('description', '') for pr in props],
+            "edges": typed_edges,
+        }
+        partition = leiden_partition(len(nodes), edge_list, resolution=resolution)
 
-        # Esegui Leiden con resolution parameter
-        # objective_function="modularity" è lo standard, resolution_parameter controlla la granularità
-        partition = g.community_leiden(
-            objective_function="modularity", 
-            resolution_parameter=resolution
-        )
-        
         logger.info(f"Leiden detected {len(partition)} communities at level {level} (res={resolution}).")
 
         # 3. Creazione Report parallela (Map-Reduce)
@@ -211,7 +182,7 @@ class ClusterService:
             return await self._generate_community_report(comm_id, nodes, G, level)
     
     async def _process_community_igraph(self, comm_id, node_indices, g, level):
-        """Wrapper con semaforo per igraph"""
+        """Wrapper con semaforo"""
         async with self.semaphore:
             return await self._generate_community_report_igraph(comm_id, node_indices, g, level)
 
@@ -271,27 +242,26 @@ class ClusterService:
 
     async def _generate_community_report_igraph(self, comm_id, node_indices, g, level, target_language="the same language as the source text"):
         """
-        Genera il report per una comunità definita da indici igraph.
+        Genera il report per una comunità definita da indici di nodo.
         """
         # Estrai sottografo per la comunità
-        subgraph = g.subgraph(node_indices)
+        members = set(node_indices)
         
         node_descriptions = []
         original_ids = []
         _MAX_DESC = 200
-        for v in subgraph.vs:
-            name = v["name"] if v["name"] else "Unnamed"
-            desc = v["description"] if v["description"] else "N/A"
+        for i in node_indices:
+            name = g["name"][i] or "Unnamed"
+            desc = g["description"][i] or "N/A"
             if len(desc) > _MAX_DESC:
                 desc = desc[:_MAX_DESC] + "..."
             node_descriptions.append(f"- {name}: {desc}")
-            original_ids.append(v["original_id"])
+            original_ids.append(g["original_id"][i])
 
         rels_str_list = []
-        for e in subgraph.es:
-            source_name = subgraph.vs[e.source]["name"]
-            target_name = subgraph.vs[e.target]["name"]
-            rels_str_list.append(f"- {source_name} -> {target_name} [{e['type']}]")
+        for i, j, rel_type in g["edges"]:
+            if i in members and j in members:
+                rels_str_list.append(f"- {g['name'][i]} -> {g['name'][j]} [{rel_type}]")
 
         # Truncate to stay within max_prompt_chars budget (2/3 entities, 1/3 rels)
         entities_budget = self.max_prompt_chars * 2 // 3
@@ -366,7 +336,7 @@ class ClusterService:
                 "timestamp": datetime.now().isoformat()
             }
         except Exception as e:
-            logger.error(f"Errore community {comm_id} (igraph): {e}")
+            logger.error(f"Errore community {comm_id} (leiden): {e}")
             return None
 
     async def _save_to_parquet(self, reports: List[Dict], level: int, namespace: str):

@@ -401,7 +401,7 @@ async def graph_cluster_louvain(request: GraphClusterRequest):
 
 @router.post("/leiden-cluster", response_model=Union[AsyncTaskResponse, GraphClusterResponse])
 async def graph_cluster_leiden(request: GraphClusterRequest):
-    """Perform Leiden clustering (via igraph) and generate community reports."""
+    """Perform Leiden clustering (graspologic-native) and generate community reports."""
     try:
         if ENABLE_TASKIQ and TASKIQ_AVAILABLE:
             payload = serialize_with_secrets(request.model_dump(mode='python'))
