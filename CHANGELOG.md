@@ -8,6 +8,18 @@
 
 ---
 ## [2026-12-06]
+### 0.13.1-rc9 feat: GLiNER default for lgraph; dependencies update
+
+- lgraph uses GLiNER as its default NER backend (`ner_backend: "gliner"`); spaCy is still available with
+  `ner_backend: "spacy"`. Graphs built with spaCy keep their name: query them with `ner_backend: "spacy"`
+  or rebuild them. The default `spacy_model` is now `xx_ent_wiki_sm`.
+- Docker images with the graph extras download the GLiNER model at build time.
+- Leiden community detection on updated libraries, with a fixed seed: community ids change on the next
+  Leiden run, so regenerate community summaries after re-clustering a graph.
+- `scrape_type: 3` returns the markdown of the page's main content.
+
+---
+## [2026-12-06]
 ### 0.13.1-rc8 feat: automatic sparse encoder on Qdrant
 
 - New default `sparse_encoder: "auto"`. On Qdrant, new or empty collections use BM25; collections already
