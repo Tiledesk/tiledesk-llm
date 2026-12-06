@@ -1,5 +1,5 @@
 """
-Cheap pre-flight PDF profiling with PyMuPDF.
+Cheap pre-flight PDF profiling (pypdfium2).
 
 Produces the signals needed by the conversion strategy selector:
 page count, file size, and an estimate of content density (a proxy for
@@ -51,18 +51,15 @@ def profile_pdf(file_path: str) -> PdfProfile:
         return profile
 
     try:
-        import fitz
-        doc = fitz.open(file_path)
-        profile.num_pages = len(doc)
-        for page_no in range(profile.num_pages):
-            try:
-                words = len(doc.load_page(page_no).get_text("words"))
-            except Exception:
-                continue
+        from tilellm.shared.pdf_text import page_texts
+
+        texts = page_texts(file_path)
+        profile.num_pages = len(texts)
+        for text in texts:
+            words = len(text.split())
             profile.max_words_per_page = max(profile.max_words_per_page, words)
             if words > DENSE_PAGE_WORDS:
                 profile.dense_pages += 1
-        doc.close()
     except Exception as e:
         profile.error = f"profiling failed: {e}"
         logger.warning(f"pdf_profiler: {profile.error} for {file_path}")

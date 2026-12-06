@@ -131,7 +131,7 @@ def _segment_to_markdown(document) -> str:
 
 
 def _native_to_page_bodies(text_elements: List[Dict], tables: List[Dict]):
-    """Build (page_no, body) pairs from native (PyMuPDF) elements.
+    """Build (page_no, body) pairs from native (pdfplumber) elements.
 
     The degraded native level has no DoclingDocument to serialize, so we
     stitch plain text + rendered tables per page. page numbers are 1-based.
@@ -322,7 +322,7 @@ class MarkdownExtractionAgent:
 
         The converter (default "docling") returns engine-agnostic per-page
         markdown plus images/tables for downstream LLM enrichment. Swapping in
-        MinerU/LightOnOCR/... is a registry entry, not a change here.
+        LightOnOCR/... is a registry entry, not a change here.
         """
         converter_name = state.get("converter") or "docling"
         logger.info(f"[Node: extract_structure] Processing {state['doc_id']} "
@@ -632,7 +632,7 @@ class MarkdownExtractionAgent:
         """Adapt a process_pdf_native result to the agent element shapes.
 
         Used by the last rung of the degradation ladder: full content coverage,
-        no images, tables extracted by PyMuPDF heuristics.
+        no images, tables extracted by pdfplumber heuristics.
         """
         text_elements: List[Dict] = []
         tables: List[Dict] = []
@@ -828,7 +828,7 @@ async def docling_convert(file_path, doc_id, attempt: int = 1, options=None) -> 
 
     page_bodies: List[Any] = []
     if outcome.native_result is not None:
-        # Degraded native level: PyMuPDF raw extraction, full coverage.
+        # Degraded native level: pdfplumber raw extraction, full coverage.
         text_elements, images, tables, formulas = (
             MarkdownExtractionAgent._native_result_to_elements(outcome.native_result, doc_id)
         )

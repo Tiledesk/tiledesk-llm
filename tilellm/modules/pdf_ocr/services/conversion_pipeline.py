@@ -10,7 +10,7 @@ The strategy ladder, driven by the crash-proof attempt counter:
   attempt 2 → 'light'  : Docling without table-structure recognition
                          (tables come out as plain text), forced segmentation
                          with smaller segments. Survives almost anything.
-  attempt 3+ → 'native': PyMuPDF raw extraction (process_pdf_native).
+  attempt 3+ → 'native': pdfplumber raw extraction (process_pdf_native).
                          Cheap and deterministic — always succeeds on a
                          readable PDF. Content is indexed with
                          extraction_quality='degraded_native'.

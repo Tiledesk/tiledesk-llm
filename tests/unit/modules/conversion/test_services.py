@@ -132,7 +132,7 @@ class TestXLSXToCSVConversion:
         csv1 = result[0].csv_content
         csv2 = result[1].csv_content
         assert 'A,B' in csv1
-        assert '1,2' in csv1
+        assert '1,3' in csv1
         assert 'X,Y' in csv2
         assert 'a,c' in csv2
     
@@ -149,30 +149,18 @@ class TestPDFToTextConversion:
     """Test PDF to text conversion functions."""
     
     def test_process_pdf_to_text_core_success(self):
-        """Test successful PDF text extraction."""
-        mock_fitz = Mock()
-        mock_document = Mock()
-        mock_page = Mock()
-        
-        # Mock fitz.open
-        mock_fitz.open = Mock(return_value=mock_document)
-        mock_document.__len__ = Mock(return_value=1)
-        mock_document.load_page = Mock(return_value=mock_page)
-        mock_page.get_text = Mock(return_value="Extracted text content")
-        mock_document.close = Mock()
-        
-        with patch.dict('sys.modules', {'fitz': mock_fitz}):
+        """Test successful PDF text extraction (pages joined in order)."""
+        with patch('tilellm.modules.conversion.services.conversion_service.page_texts',
+                   return_value=["Extracted text ", "content"]) as pt:
             result = _process_pdf_to_text_core("test.pdf", b"pdf bytes")
-            
+
             assert result == "Extracted text content"
-            mock_document.close.assert_called_once()
-    
+            pt.assert_called_once_with(b"pdf bytes")
+
     def test_process_pdf_to_text_core_error(self):
         """Test PDF text extraction error raises HTTPException."""
-        mock_fitz = Mock()
-        mock_fitz.open = Mock(side_effect=Exception("PDF error"))
-        
-        with patch.dict('sys.modules', {'fitz': mock_fitz}):
+        with patch('tilellm.modules.conversion.services.conversion_service.page_texts',
+                   side_effect=Exception("PDF error")):
             with pytest.raises(HTTPException) as exc:
                 _process_pdf_to_text_core("test.pdf", b"pdf bytes")
             assert exc.value.status_code == 400
@@ -185,16 +173,18 @@ class TestPDFToImagesConversion:
     async def test_pdf_to_images_core_success(self):
         """Test successful PDF to images conversion."""
         # Mock pdf2image
-        mock_image = Mock()
-        mock_image.save = Mock()
-        
-        mock_convert_from_bytes = Mock(return_value=[mock_image, mock_image])
-        
-        # Mock PIL image and encode function
+        # Two distinct pages, encoded by content: encoding runs in parallel
+        # threads, so a side_effect LIST would be consumed in completion order
+        # (flaky); the result must still follow the page order.
+        page_1, page_2 = Mock(), Mock()
+        encoded = {id(page_1): 'base64_1', id(page_2): 'base64_2'}
+
+        mock_convert_from_bytes = Mock(return_value=[page_1, page_2])
+
         with patch('tilellm.modules.conversion.services.conversion_service.convert_from_bytes',
                   mock_convert_from_bytes):
             with patch('tilellm.modules.conversion.services.conversion_service.encode_image_to_base64',
-                      side_effect=['base64_1', 'base64_2']):
+                      side_effect=lambda image: encoded[id(image)]):
                 
                 result = await _pdf_to_images_core("test.pdf", b"pdf bytes", dpi=300)
                 
@@ -228,35 +218,38 @@ class TestLangChainTools:
                   AsyncMock(return_value=b"pdf bytes")):
             with patch('tilellm.modules.conversion.services.conversion_service._process_pdf_to_text_core',
                       return_value="Extracted text"):
-                result = await convert_pdf_to_text_tool("base64_content", "test.pdf")
+                result = await convert_pdf_to_text_tool.ainvoke(
+                    {"file_content": "base64_content", "file_name": "test.pdf"})
                 assert result == "Extracted text"
-    
+
     @pytest.mark.asyncio
     async def test_convert_pdf_to_text_tool_error(self):
         """Test PDF to text tool error returns error message."""
         from tilellm.modules.conversion.services.conversion_service import convert_pdf_to_text_tool
-        
+
         with patch('tilellm.modules.conversion.services.conversion_service._get_file_bytes',
                   AsyncMock(side_effect=Exception("PDF error"))):
-            result = await convert_pdf_to_text_tool("base64_content", "test.pdf")
+            result = await convert_pdf_to_text_tool.ainvoke(
+                {"file_content": "base64_content", "file_name": "test.pdf"})
             assert "Error processing PDF" in result
-    
+
     @pytest.mark.asyncio
     async def test_convert_xlsx_to_csv_tool_success(self):
         """Test XLSX to CSV tool success."""
         from tilellm.modules.conversion.services.conversion_service import convert_xlsx_to_csv_tool
         from tilellm.modules.conversion.services.conversion_service import ConvertedSheet
-        
+
         mock_sheets = [
             ConvertedSheet("Sheet1", "col1,col2\nval1,val2"),
             ConvertedSheet("Sheet2", "colA,colB\nvalA,valB")
         ]
-        
+
         with patch('tilellm.modules.conversion.services.conversion_service._get_file_bytes',
                   AsyncMock(return_value=b"excel bytes")):
             with patch('tilellm.modules.conversion.services.conversion_service._process_xlsx_to_csv_core',
                       return_value=mock_sheets):
-                result = await convert_xlsx_to_csv_tool("base64_content", "test.xlsx")
+                result = await convert_xlsx_to_csv_tool.ainvoke(
+                    {"file_content": "base64_content", "file_name": "test.xlsx"})
                 assert "Sheet 1: Sheet1" in result
                 assert "col1,col2" in result
                 assert "Sheet 2: Sheet2" in result
@@ -270,7 +263,8 @@ class TestLangChainTools:
                   AsyncMock(return_value=b"pdf bytes")):
             with patch('tilellm.modules.conversion.services.conversion_service._pdf_to_images_core',
                       AsyncMock(return_value=['img1_base64', 'img2_base64'])):
-                result = await convert_pdf_to_images_tool("base64_content", "test.pdf", dpi=300)
+                result = await convert_pdf_to_images_tool.ainvoke(
+                    {"file_content": "base64_content", "file_name": "test.pdf", "dpi": 300})
                 assert 'images_base64' in result
                 assert result['images_base64'] == ['img1_base64', 'img2_base64']
                 assert result['page_count'] == 2

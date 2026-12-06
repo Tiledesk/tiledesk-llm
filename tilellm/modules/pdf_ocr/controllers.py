@@ -59,7 +59,7 @@ async def scrape_pdf(request: PDFScrapingRequest):
 
         if use_new_pipeline:
             # New pipeline: smart routing inside process_pdf_document_with_embeddings
-            # (PyMuPDF fast path for native PDFs, Docling for scanned/mixed ones)
+            # (pdfplumber fast path for native PDFs, Docling for scanned/mixed ones)
             if not request.is_url():
                 raise HTTPException(
                     status_code=400,

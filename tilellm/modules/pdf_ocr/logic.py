@@ -59,7 +59,6 @@ from .services.markdown_extraction_agent import MarkdownExtractionAgent
 # registry at import time. Heavy/remote deps are imported lazily inside the
 # converters, so these imports are safe even when the runtime is absent.
 from .services import lighton_converter as _lighton_converter  # noqa: F401
-from .services import mineru_converter as _mineru_converter  # noqa: F401
 from .services.markdown_chunker import MarkdownChunker
 from ...models.llm import TEIConfig
 
@@ -334,7 +333,7 @@ async def process_pdf_document_with_embeddings(
     strategy = getattr(question, 'strategy', None)
 
     # Degradation ladder for the default pipeline: on the last attempt force the
-    # cheap native (PyMuPDF) path so the document gets indexed even when Docling
+    # cheap native (pdfplumber) path so the document gets indexed even when Docling
     # kept crashing on previous attempts.
     _attempt = int(kwargs.get('attempt', 1))
     if _attempt >= 3:
@@ -376,7 +375,7 @@ async def process_pdf_document_with_embeddings(
 
             # Route based on strategy
             if strategy == 'fast':
-                logger.info(f"[strategy=fast] Using PyMuPDF native path for {question.id}")
+                logger.info(f"[strategy=fast] Using native (pdfplumber) path for {question.id}")
                 result = await process_pdf_native(actual_path, question.id)
             elif strategy == 'auto':
                 classification = await asyncio.to_thread(classify_pdf, actual_path)
@@ -1230,7 +1229,7 @@ async def process_pdf_markdown_extraction(
         agent = MarkdownExtractionAgent()
 
         # Attempt number (from the crash-proof tracker) drives the conversion
-        # degradation ladder: 1=full, 2=no table structure, 3+=native PyMuPDF.
+        # degradation ladder: 1=full, 2=no table structure, 3+=native pdfplumber.
         attempt = int(kwargs.get('attempt', 1))
 
         # Extract Markdown using the agent

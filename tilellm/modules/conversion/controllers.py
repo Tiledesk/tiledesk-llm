@@ -1,4 +1,5 @@
 # modules/conversion/controllers.py
+import asyncio
 import base64
 from binascii import Error
 from typing import List
@@ -55,7 +56,7 @@ async def convert_file(request: ConversionRequest):
         return process_xlsx_to_csv(request.file_name, file_bytes)
 
     elif request.conversion_type == ConversionType.PDF_TO_TEXT:
-        return process_pdf_to_text(request.file_name, file_bytes)
+        return await asyncio.to_thread(process_pdf_to_text, request.file_name, file_bytes)
 
     elif request.conversion_type == ConversionType.PDF_TO_IMAGES:
         return await process_pdf_to_images(request.file_name, file_bytes)

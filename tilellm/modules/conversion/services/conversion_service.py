@@ -7,10 +7,6 @@ from typing import List, Optional
 
 import pandas as pd
 from tilellm.shared.outbound_url import outbound_client
-try:
-    import fitz  # PyMuPDF
-except ImportError:
-    fitz = None
 import httpx
 from fastapi import HTTPException
 from langchain_core.tools import tool
@@ -22,6 +18,7 @@ except ImportError:
 from PIL import Image
 
 from tilellm.modules.conversion.models.convertion import ConvertedFile
+from tilellm.shared.pdf_text import page_texts
 
 logger = logging.getLogger(__name__)
 # ============================================================================
@@ -161,18 +158,7 @@ def _process_pdf_to_text_core(file_name: str, file_bytes: bytes) -> str:
         str: Il testo estratto dal PDF
     """
     try:
-        # Apre il PDF dai byte in memoria usando PyMuPDF
-        pdf_document = fitz.open(stream=file_bytes, filetype="pdf")
-        full_text = ""
-
-        # Estrae il testo da ogni pagina
-        for page_num in range(len(pdf_document)):
-            page = pdf_document.load_page(page_num)
-            full_text += page.get_text("text")
-
-        pdf_document.close()
-
-        return full_text
+        return "".join(page_texts(file_bytes))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Errore durante l'elaborazione del file PDF: {e}")
 
@@ -424,7 +410,7 @@ async def convert_pdf_to_text_tool(file_content: str, file_name: Optional[str] =
             file_name = "document.pdf"
 
         # Usa la funzione core che restituisce direttamente il testo
-        text_content = _process_pdf_to_text_core(file_name, file_bytes)
+        text_content = await asyncio.to_thread(_process_pdf_to_text_core, file_name, file_bytes)
 
         if text_content:
             return text_content

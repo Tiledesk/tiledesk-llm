@@ -1,9 +1,9 @@
 """
-PDF page-level classifier using PyMuPDF.
+PDF page-level classifier (pypdfium2).
 
 Determines whether a PDF is native-digital, purely scanned, or mixed by
 checking how much selectable text each page contains.  The classification
-drives the smart routing in logic.py: native PDFs take the fast PyMuPDF
+drives the smart routing in logic.py: native PDFs take the fast native
 path, scanned/mixed ones fall through to Docling for OCR.
 """
 
@@ -31,32 +31,20 @@ def classify_pdf(path: str) -> Dict:
             ],
         }
 
-    Raises:
-        ImportError: if PyMuPDF is not installed.
     """
-    try:
-        import fitz  # PyMuPDF
-    except ImportError as e:
-        raise ImportError(
-            "PyMuPDF (fitz) is required for PDF classification. "
-            "Install with: pip install pymupdf"
-        ) from e
+    from tilellm.shared.pdf_text import page_texts
 
-    doc = fitz.open(path)
-    total = len(doc)
+    texts = page_texts(path)
+    total = len(texts)
     pages: List[Dict] = []
 
-    for page_no in range(total):
-        page = doc.load_page(page_no)
-        text = page.get_text().strip()
-        char_count = len(text)
+    for page_no, text in enumerate(texts):
+        char_count = len(text.strip())
         pages.append({
             "page": page_no,
             "is_native": char_count >= _MIN_NATIVE_CHARS,
             "char_count": char_count,
         })
-
-    doc.close()
 
     scanned_count = sum(1 for p in pages if not p["is_native"])
     scan_ratio = scanned_count / total if total > 0 else 0.0

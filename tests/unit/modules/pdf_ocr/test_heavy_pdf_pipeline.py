@@ -22,30 +22,28 @@ from tilellm.modules.pdf_ocr.services.conversion_pipeline import (
 
 @pytest.fixture
 def small_pdf(tmp_path):
-    import fitz
+    from reportlab.pdfgen import canvas
     path = str(tmp_path / "small.pdf")
-    doc = fitz.open()
+    c = canvas.Canvas(path)
     for i in range(5):
-        page = doc.new_page()
-        page.insert_text((50, 72), f"Page {i + 1} content. " * 10)
-    doc.save(path)
-    doc.close()
+        c.drawString(50, 770, f"Page {i + 1} content. " * 10)
+        c.showPage()
+    c.save()
     return path
 
 
 @pytest.fixture
 def heavy_pdf(tmp_path):
-    import fitz
+    from reportlab.pdfgen import canvas
     path = str(tmp_path / "heavy.pdf")
-    doc = fitz.open()
+    c = canvas.Canvas(path)
     for i in range(45):
-        page = doc.new_page()
-        y = 40
+        y = 800
         for row in range(50):
-            page.insert_text((30, y), " | ".join(f"SKU-{i}-{row}-{c}" for c in range(10)))
-            y += 14
-    doc.save(path)
-    doc.close()
+            c.drawString(30, y, " | ".join(f"SKU-{i}-{row}-{col}" for col in range(10)))
+            y -= 14
+        c.showPage()
+    c.save()
     return path
 
 
@@ -69,16 +67,14 @@ class TestPdfProfiler:
 
 class TestPdfSegmenter:
     def test_split_covers_all_pages_without_overlap(self, heavy_pdf):
-        import fitz
+        from pypdf import PdfReader
         segments = split_pdf(heavy_pdf, pages_per_segment=20)
         try:
             assert [(s.start_page, s.end_page) for s in segments] == [
                 (0, 19), (20, 39), (40, 44),
             ]
             for seg in segments:
-                d = fitz.open(seg.path)
-                assert len(d) == seg.end_page - seg.start_page + 1
-                d.close()
+                assert len(PdfReader(seg.path).pages) == seg.end_page - seg.start_page + 1
         finally:
             cleanup_segments(segments)
 
@@ -214,7 +210,7 @@ class TestRunConversionDispatch:
 
         seen = {}
 
-        async def fake_convert(path, do_table_structure=True, do_ocr=True):
+        async def fake_convert(path, do_table_structure=True, do_ocr=True, ocr=None):
             seen["do_ocr"] = do_ocr
             return "doc"
 
@@ -228,7 +224,7 @@ class TestRunConversionDispatch:
 
         seen_paths = []
 
-        async def fake_convert(path, do_table_structure=True, do_ocr=True):
+        async def fake_convert(path, do_table_structure=True, do_ocr=True, ocr=None):
             seen_paths.append(path)
             return f"doc_{len(seen_paths)}"  # placeholder document
 
