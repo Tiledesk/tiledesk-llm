@@ -102,6 +102,7 @@ When `type` is omitted or set to `"auto"`, the system resolves the document type
 | `situated_context.api_key` | string | `null` | API key for the provider. |
 | `pdf_options` | object | `null` | PDF-pipeline options, passed to the Docling request. Keys are validated against `PDFScrapingRequest`: an unknown key is **rejected** (400), never silently ignored. Common keys: `use_docling`, `extract_md_simple`, `export_md`, `converter`, `converter_options`, `skip_ocr`, `include_tables`, `include_images`, `llm`, `model`, `file_name`. |
 | `pdf_options.converter_options` | object | `null` | Per-request converter config. For `converter: "docling"`: `ocr_engine` (`auto`\|`rapidocr`\|`tesseract`), `ocr_lang` (e.g. `["ita"]`), `force_full_page_ocr` (bool). An unknown `ocr_engine` fails before conversion. |
+| `pdf_options.converter: "remote"` | string | — | Sends the PDF to the external PDF → markdown service (`MD_SERVICE_URL`, `MD_SERVICE_API_KEY`) and indexes its per-page markdown. `converter_options` accepts **only** `engine` (`paddle_vl`, default, or `docling`); any other key — e.g. an endpoint or key — is rejected, since the service address comes from the environment. A failed or incomplete conversion fails the job: nothing is indexed. |
 
 **Choosing the OCR engine for a scan.** Docling's default OCR (`auto` → RapidOCR, raster
 areas only) can glue words on some scans — a real declaration was indexed as "sonoprivi

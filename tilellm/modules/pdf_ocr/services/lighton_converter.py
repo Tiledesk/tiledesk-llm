@@ -23,6 +23,7 @@ file owns only the LightOnOCR engine (S). The runtime endpoint is not part of
 this codebase — a missing ``endpoint_url`` fails fast with a clear error.
 """
 
+import asyncio
 import base64
 import logging
 from typing import Any, Dict, List, Optional
@@ -57,7 +58,7 @@ class LightOnOCRConverter:
                 "(the OpenAI-compatible vision endpoint of the served model)."
             )
 
-        pages = self._rasterize_pages(file_path, dpi=int(cfg.get("dpi", DEFAULT_DPI)))
+        pages = await asyncio.to_thread(self._rasterize_pages, file_path, int(cfg.get("dpi", DEFAULT_DPI)))
         page_bodies: List[Any] = []
         for idx, png in enumerate(pages):
             markdown = await self._ocr_page(png, cfg)
@@ -78,25 +79,30 @@ class LightOnOCRConverter:
 
     @staticmethod
     def _rasterize_pages(file_path: str, dpi: int = DEFAULT_DPI) -> List[bytes]:
-        """Render each PDF page to PNG bytes via PyMuPDF."""
-        try:
-            import pymupdf
-        except ImportError as e:
-            raise ImportError(
-                "PyMuPDF is required for the LightOnOCR converter. "
-                "Install with: pip install pymupdf"
-            ) from e
+        """Render each PDF page to PNG bytes via pypdfium2."""
+        import io
+
+        import pypdfium2 as pdfium
+
+        from tilellm.shared.pdf_text import PDFIUM_LOCK
 
         pages: List[bytes] = []
-        doc = pymupdf.open(file_path)
-        try:
-            zoom = dpi / 72.0
-            matrix = pymupdf.Matrix(zoom, zoom)
-            for page in doc:
-                pix = page.get_pixmap(matrix=matrix)
-                pages.append(pix.tobytes("png"))
-        finally:
-            doc.close()
+        with PDFIUM_LOCK:   # PDFium non è thread-safe: vedi tilellm/shared/pdf_text.py
+            doc = pdfium.PdfDocument(file_path)
+            try:
+                for i in range(len(doc)):
+                    page = doc[i]
+                    try:
+                        bitmap = page.render(scale=dpi / 72.0)
+                        image = bitmap.to_pil()
+                        bitmap.close()
+                    finally:
+                        page.close()
+                    buf = io.BytesIO()          # la codifica PNG non tocca PDFium
+                    image.save(buf, format="PNG")
+                    pages.append(buf.getvalue())
+            finally:
+                doc.close()
         return pages
 
     async def _ocr_page(self, png_bytes: bytes, cfg: Dict[str, Any]) -> str:

@@ -149,25 +149,17 @@ class TestPDFToTextConversion:
     """Test PDF to text conversion functions."""
     
     def test_process_pdf_to_text_core_success(self):
-        """Test successful PDF text extraction."""
-        mock_document = Mock()
-        mock_page = Mock()
-
-        mock_document.__len__ = Mock(return_value=1)
-        mock_document.load_page = Mock(return_value=mock_page)
-        mock_page.get_text = Mock(return_value="Extracted text content")
-        mock_document.close = Mock()
-
-        with patch('tilellm.modules.conversion.services.conversion_service.pymupdf.open',
-                   return_value=mock_document):
+        """Test successful PDF text extraction (pages joined in order)."""
+        with patch('tilellm.modules.conversion.services.conversion_service.page_texts',
+                   return_value=["Extracted text ", "content"]) as pt:
             result = _process_pdf_to_text_core("test.pdf", b"pdf bytes")
 
             assert result == "Extracted text content"
-            mock_document.close.assert_called_once()
+            pt.assert_called_once_with(b"pdf bytes")
 
     def test_process_pdf_to_text_core_error(self):
         """Test PDF text extraction error raises HTTPException."""
-        with patch('tilellm.modules.conversion.services.conversion_service.pymupdf.open',
+        with patch('tilellm.modules.conversion.services.conversion_service.page_texts',
                    side_effect=Exception("PDF error")):
             with pytest.raises(HTTPException) as exc:
                 _process_pdf_to_text_core("test.pdf", b"pdf bytes")

@@ -1,8 +1,8 @@
 """Pluggable PDF-converter registry.
 
 The md_simple pipeline turns a PDF into per-page markdown plus images/tables
-for LLM enrichment. Docling is the default converter; other engines (MinerU,
-LightOnOCR, PaddleOCR, ...) are added by implementing the PdfConverter
+for LLM enrichment. Docling is the default converter; other engines (LightOnOCR,
+the external md-service via "remote", ...) are added by implementing the PdfConverter
 contract and registering a name — the agent needs no change.
 
 SOLID: this module owns only the registry (S); new engines extend it by

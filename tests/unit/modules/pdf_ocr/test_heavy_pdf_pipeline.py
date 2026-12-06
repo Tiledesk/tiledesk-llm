@@ -22,30 +22,28 @@ from tilellm.modules.pdf_ocr.services.conversion_pipeline import (
 
 @pytest.fixture
 def small_pdf(tmp_path):
-    import pymupdf
+    from reportlab.pdfgen import canvas
     path = str(tmp_path / "small.pdf")
-    doc = pymupdf.open()
+    c = canvas.Canvas(path)
     for i in range(5):
-        page = doc.new_page()
-        page.insert_text((50, 72), f"Page {i + 1} content. " * 10)
-    doc.save(path)
-    doc.close()
+        c.drawString(50, 770, f"Page {i + 1} content. " * 10)
+        c.showPage()
+    c.save()
     return path
 
 
 @pytest.fixture
 def heavy_pdf(tmp_path):
-    import pymupdf
+    from reportlab.pdfgen import canvas
     path = str(tmp_path / "heavy.pdf")
-    doc = pymupdf.open()
+    c = canvas.Canvas(path)
     for i in range(45):
-        page = doc.new_page()
-        y = 40
+        y = 800
         for row in range(50):
-            page.insert_text((30, y), " | ".join(f"SKU-{i}-{row}-{c}" for c in range(10)))
-            y += 14
-    doc.save(path)
-    doc.close()
+            c.drawString(30, y, " | ".join(f"SKU-{i}-{row}-{col}" for col in range(10)))
+            y -= 14
+        c.showPage()
+    c.save()
     return path
 
 
@@ -69,16 +67,14 @@ class TestPdfProfiler:
 
 class TestPdfSegmenter:
     def test_split_covers_all_pages_without_overlap(self, heavy_pdf):
-        import pymupdf
+        from pypdf import PdfReader
         segments = split_pdf(heavy_pdf, pages_per_segment=20)
         try:
             assert [(s.start_page, s.end_page) for s in segments] == [
                 (0, 19), (20, 39), (40, 44),
             ]
             for seg in segments:
-                d = pymupdf.open(seg.path)
-                assert len(d) == seg.end_page - seg.start_page + 1
-                d.close()
+                assert len(PdfReader(seg.path).pages) == seg.end_page - seg.start_page + 1
         finally:
             cleanup_segments(segments)
 
