@@ -3,6 +3,11 @@
 import json
 import os
 from fastapi.testclient import TestClient
+import pytest
+
+# Modulo knowledge_graph (Neo4j) deprecato: il router /api/kg si monta solo con graphrag abilitato,
+# che la suite non fa. Su master questi test sono stati rimossi insieme al modulo.
+pytestmark = pytest.mark.skip(reason="knowledge_graph (Neo4j) deprecato: router /api/kg non montato")
 
 # This test file covers the endpoints in 'tilellm/modules/knowledge_graph/controllers.py'
 
