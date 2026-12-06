@@ -77,6 +77,8 @@ class TestNoActiveModuleDependsOnDeprecatedPackage:
     @pytest.mark.parametrize("rel_path", ACTIVE_FILES)
     def test_no_tier1_import_from_deprecated_package(self, rel_path):
         path = REPO / rel_path
+        if not path.exists():
+            pytest.skip(f"{rel_path} non presente su questo ramo")
         tree = ast.parse(path.read_text(encoding="utf-8"))
         offenders = []
         for node in ast.walk(tree):

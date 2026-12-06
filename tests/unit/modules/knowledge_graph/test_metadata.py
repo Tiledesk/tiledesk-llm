@@ -1,3 +1,4 @@
+import pytest
 #!/usr/bin/env python3
 """
 Test metadata_id propagation in Neo4j.
@@ -11,6 +12,9 @@ from tilellm.store.qdrant.qdrant_repository_local import QdrantRepository
 from tilellm.modules.knowledge_graph.repository.repository import GraphRepository
 from tilellm.modules.knowledge_graph.services.services import GraphService, GraphRAGService
 
+@pytest.mark.skip(reason="knowledge_graph (Neo4j) deprecato: GraphRepository non accetta più uri=; "
+                         "senza marcatore asyncio questo test non era mai girato. Rimosso su master.")
+@pytest.mark.asyncio
 async def test_metadata_propagation():
     # Neo4j connection (same as controllers)
     NEO4J_URI = "bolt://localhost:7687"
