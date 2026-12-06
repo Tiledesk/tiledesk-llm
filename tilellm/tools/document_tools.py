@@ -20,7 +20,7 @@ from langchain_community.document_loaders import (
     UnstructuredMarkdownLoader
 )
 
-from langchain_community.document_transformers import BeautifulSoupTransformer, Html2TextTransformer
+from langchain_community.document_transformers import BeautifulSoupTransformer
 from langchain_community.document_transformers.beautiful_soup_transformer import get_navigable_strings
 from langchain_core.documents import Document
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
@@ -269,6 +269,25 @@ def _strip_consent(html: str) -> str:
     return lxml.html.tostring(tree, encoding="unicode") if removed else html
 
 
+class TrafilaturaMarkdownTransformer:
+    """scrape_type 3: rendered HTML → markdown of the main content (trafilatura).
+
+    Pages where trafilatura finds no main content fall back to all the page text.
+    """
+
+    def transform_documents(self, documents: List[Document], **_: Any) -> List[Document]:
+        import trafilatura
+
+        out = []
+        for doc in documents:
+            text = trafilatura.extract(
+                doc.page_content, output_format="markdown", favor_recall=True,
+                include_tables=True, include_links=False, include_images=False,
+            ) or trafilatura.html2txt(doc.page_content, clean=False)
+            out.append(Document(page_content=text, metadata=doc.metadata))
+        return out
+
+
 def _trafilatura_documents(downloaded: str, url: str) -> list[Document]:
     """Main text (+ tables, + page title as file_name) of an HTML page already
     downloaded; empty list when the main text is too short."""
@@ -412,7 +431,7 @@ async def _get_content_by_url_impl(url: str, scrape_type: int,  **kwargs) -> lis
         elif scrape_type == 3:
             return await handle_chromium_loader(
                 urls,
-                transformer=Html2TextTransformer(),
+                transformer=TrafilaturaMarkdownTransformer(),
                 params=params_type_4,
                 browser_headers=browser_headers
             )
@@ -546,7 +565,7 @@ async def handle_chromium_loader(
         docs = transformer.transform_documents(docs)
 
     # Extract structured tables from raw HTML before it was transformed to plain text.
-    # This covers scrape_type 3 (Html2TextTransformer) and scrape_type 4 (BS4Transformer)
+    # This covers scrape_type 3 (TrafilaturaMarkdownTransformer) and scrape_type 4 (BS4Transformer)
     # which would otherwise lose table row/column alignment.
     url_title_map: dict[str, str] = {}
     for html, url in raw_htmls:
