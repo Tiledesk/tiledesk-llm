@@ -8,6 +8,15 @@
 
 ---
 ## [2026-12-06]
+### 1.0.0-rc8 feat: automatic sparse encoder on Qdrant
+
+- New default `sparse_encoder: "auto"`. On Qdrant, new or empty collections use BM25; collections already
+  indexed keep the encoder they were built with, so existing callers see no change. Other backends keep
+  their current default.
+- An explicit `sparse_encoder` still wins; on Qdrant it must match the collection.
+
+---
+## [2026-12-06]
 ### 1.0.0-rc7 feat: BM25 sparse encoder for Qdrant
 
 - **BM25 hybrid search**: new `sparse_encoder: "bm25"` for Qdrant. Term weights are computed on CPU in a
