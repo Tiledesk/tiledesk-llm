@@ -7,6 +7,21 @@
 
 
 ---
+## [2026-12-06]
+### 1.0.0-rc6 feat: external PDF converter; chore: PDF libraries update; fix: embedding timeouts
+
+- **PDF libraries update**: text extraction, page analysis and page rendering run on updated PDF libraries.
+  Multi-column pages keep their columns apart, PDF processing is safe under concurrent requests, and the
+  `mineru` value of `pdf_options.converter` is no longer available (use `docling` or `remote`).
+- **External PDF converter**: new `pdf_options.converter: "remote"` sends the PDF to an external PDF → markdown
+  service (`MD_SERVICE_URL`, `MD_SERVICE_API_KEY`, `MD_SERVICE_TIMEOUT`); the engine is chosen with
+  `converter_options.engine`. Pages missing, duplicated or all empty in the answer make the job fail
+  instead of indexing an incomplete document.
+- **Embeddings**: PDF ingestion with a TEI embedding server no longer fails with a timeout when the server is
+  under load (the timeout was 5 seconds instead of 60).
+- **Docker**: the images install the exact dependency versions the tests run on (`uv.lock`).
+
+---
 ## [2026-12-02]
 ### 1.0.0-rc5 feat: streaming with tools; fix: Claude 4.6+ thinking
 
