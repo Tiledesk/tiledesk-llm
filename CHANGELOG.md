@@ -8,6 +8,17 @@
 
 ---
 ## [2026-12-06]
+### 0.13.1-rc7 feat: BM25 sparse encoder for Qdrant
+
+- **BM25 hybrid search**: new `sparse_encoder: "bm25"` for Qdrant. Term weights are computed on CPU in a
+  few milliseconds per document, with no model to download; the collection computes the IDF. Stemming
+  language: `BM25_LANGUAGE` (default `italian`).
+- A collection indexed with BM25 rejects the other sparse encoders, and a collection indexed with another
+  encoder rejects BM25, both on ingestion and on queries, instead of returning wrong results.
+- On Pinecone and Milvus `"bm25"` falls back to `"bge-m3"`.
+
+---
+## [2026-12-06]
 ### 0.13.1-rc6 chore: PDF libraries update; fix: embedding timeouts, reranker scores, graph extraction
 
 - **PDF libraries update**: text extraction, page analysis and page rendering run on updated PDF libraries.
