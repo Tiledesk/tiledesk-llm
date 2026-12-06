@@ -26,9 +26,9 @@ _TEXT_SNIPPET_LEN = 1500  # chars stored in LChunk.text
 _BATCH_SIZE = 200          # UNWIND batch size for FalkorDB queries
 
 
-def make_graph_name(namespace: str, index_name: str, ner_backend: str = "spacy") -> str:
-    """ner_backend is part of the graph identity for every backend except the
-    default "spacy" — appending nothing there keeps every pre-A5 graph name
+def make_graph_name(namespace: str, index_name: str, ner_backend: str = "gliner") -> str:
+    """ner_backend is part of the graph identity for every backend except
+    "spacy" (the default before GLiNER) — appending nothing there keeps every pre-A5 graph name
     unchanged (backward compatibility). Without this, a build+overwrite=False
     with a different backend on the same namespace/index MERGEs onto the same
     LEntity nodes (keyed on name, not type) and silently retypes them — see
@@ -49,7 +49,7 @@ async def build_light_graph(
     npmi_threshold: float,
     npmi_min_count: int,
     overwrite: bool = True,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> Dict[str, Any]:
     """Persist the light graph into FalkorDB.
 

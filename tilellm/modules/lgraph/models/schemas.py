@@ -14,16 +14,16 @@ class LGraphBuildRequest(BaseModel):
     """Request to build a light graph over an existing namespace in the vector store."""
     namespace: str = Field(..., description="Tenant namespace in the vector store")
     engine: Engine = Field(..., description="Vector store engine configuration")
-    spacy_model: str = Field(default="it_core_news_lg", description="spaCy model for entity extraction")
+    spacy_model: str = Field(default="xx_ent_wiki_sm", description="spaCy model for entity extraction")
     use_noun_chunks: bool = Field(default=True, description="Include noun chunks as CONCEPT entities")
     include_entity_types: List[str] = Field(
         default=["PER", "ORG", "LOC", "MISC", "CIG", "CUP", "CF", "DATE_IT", "MONEY", "QUANTITY"],
         description="NER entity types to include (empty = all types).",
     )
     ner_backend: str = Field(
-        default="spacy",
-        description="NER backend: 'spacy' (default, unchanged) or 'gliner' (selectable "
-                     "backend, not spaCy replacement — see docs/GRAPHRAG_COST_QUALITY_PLAN.md §4a).",
+        default="gliner",
+        description="NER backend: 'gliner' (default) or 'spacy' (explicit opt-in; spacy_model must be "
+                     "a model you may use — the Italian it_core_news_* models are non-commercial).",
     )
     npmi_threshold: float = Field(default=0.1, description="Minimum NPMI for entity co-occurrence edges")
     npmi_min_count: int = Field(default=2, description="Minimum co-occurrence count before NPMI is computed")
@@ -64,14 +64,14 @@ class LGraphSearchRequest(BaseModel):
     question: str = Field(..., description="Natural language query")
     namespace: str = Field(..., description="Tenant namespace")
     engine: Engine = Field(..., description="Vector store engine (index_name used as graph key)")
-    spacy_model: str = Field(default="it_core_news_lg", description="spaCy model matching the build phase")
+    spacy_model: str = Field(default="xx_ent_wiki_sm", description="spaCy model matching the build phase")
     use_noun_chunks: bool = Field(default=True)
     include_entity_types: List[str] = Field(
         default=["PER", "ORG", "LOC", "MISC", "CIG", "CUP", "CF", "DATE_IT", "MONEY", "QUANTITY"],
     )
     ner_backend: str = Field(
-        default="spacy",
-        description="NER backend matching the build phase: 'spacy' (default) or 'gliner'.",
+        default="gliner",
+        description="NER backend matching the build phase: 'gliner' (default) or 'spacy'.",
     )
     top_k: int = Field(default=5, ge=1, le=50)
     ppr_alpha: float = Field(default=0.85, description="PageRank damping factor")
@@ -118,14 +118,14 @@ class LGraphQARequest(BaseModel):
     top_p: float = Field(default=1.0)
     max_tokens: int = Field(default=2048)
     # PPR params
-    spacy_model: str = Field(default="it_core_news_lg")
+    spacy_model: str = Field(default="xx_ent_wiki_sm")
     use_noun_chunks: bool = Field(default=True)
     include_entity_types: List[str] = Field(
         default=["PER", "ORG", "LOC", "MISC", "CIG", "CUP", "CF", "DATE_IT", "MONEY", "QUANTITY"],
     )
     ner_backend: str = Field(
-        default="spacy",
-        description="NER backend matching the build phase: 'spacy' (default) or 'gliner'.",
+        default="gliner",
+        description="NER backend matching the build phase: 'gliner' (default) or 'spacy'.",
     )
     top_k: int = Field(default=10, ge=1, le=100)
     ppr_alpha: float = Field(default=0.85)
@@ -185,8 +185,8 @@ class LGraphLeidenRequest(BaseModel):
     resolution: float = Field(default=1.0, description="Leiden resolution (higher → more, smaller communities)")
     min_community_size: int = Field(default=3, description="Skip communities smaller than this")
     ner_backend: str = Field(
-        default="spacy",
-        description="Must match the backend the target graph was built with ('spacy' or 'gliner') — Leiden doesn't do NER, it just needs to find the right graph.",
+        default="gliner",
+        description="Must match the backend the target graph was built with ('gliner' or 'spacy') — Leiden doesn't do NER, it just needs to find the right graph.",
     )
     webhook_url: Optional[str] = Field(default=None)
 
@@ -252,8 +252,8 @@ class LGraphCommunitySummarizationRequest(BaseModel):
         description="Skip communities with fewer entities than this threshold.",
     )
     ner_backend: str = Field(
-        default="spacy",
-        description="Must match the backend the target graph was built with ('spacy' or 'gliner') — this endpoint doesn't do NER, it just needs to find the right graph.",
+        default="gliner",
+        description="Must match the backend the target graph was built with ('gliner' or 'spacy') — this endpoint doesn't do NER, it just needs to find the right graph.",
     )
     id_project: Optional[str] = Field(default=None, description="Tiledesk project ID (used for analytics).")
     request_id: Optional[str] = Field(default=None, description="Tiledesk conversation/request ID for analytics.")

@@ -1,8 +1,9 @@
 """
-LLM-free entity extraction using spaCy NER + noun chunks + PA regex patterns.
+LLM-free entity extraction: GLiNER (default) or spaCy NER + noun chunks + PA regex patterns.
 
 For each chunk, extracts:
-- Named entities (PER, ORG, LOC, …) from spaCy NER  (model: it_core_news_lg)
+- Named entities (PER, ORG, LOC, …) from GLiNER, or from spaCy NER with ner_backend="spacy"
+  (spaCy's Italian it_core_news_* models are non-commercial: no default uses them)
 - Noun chunks flagged as CONCEPT (when use_noun_chunks=True)
 - Italian PA structured entities via regex (CIG, CUP, DATE_IT, MONEY, QUANTITY)
 
@@ -107,16 +108,16 @@ def extract_entities(
     spacy_model: str,
     include_types: List[str],
     use_noun_chunks: bool,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> List[Tuple[str, str]]:
     """Return (normalized_name, entity_type) pairs extracted from text.
 
-    Pipeline (ner_backend="spacy", the default):
+    Pipeline (ner_backend="spacy", explicit opt-in):
       1. spaCy NER  →  PER, ORG, LOC, MISC (and whatever the model supports)
       2. noun chunks  →  CONCEPT  (if use_noun_chunks and model supports it)
       3. Italian PA regex  →  CIG, CUP, DATE_IT, MONEY, QUANTITY
 
-    ner_backend="gliner" (A6, docs/GRAPHRAG_COST_QUALITY_PLAN.md §4a) swaps step
+    ner_backend="gliner" (the default; A6, docs/GRAPHRAG_COST_QUALITY_PLAN.md §4a) swaps step
     1 for gliner_extractor's zero-shot model (PER/ORG/LOC/MISC, same type
     vocabulary) — noun_chunks has no GLiNER equivalent and is skipped for this
     backend — but step 3 (regex) is identical and shared either way.
@@ -275,7 +276,7 @@ def build_chunk_entity_matrix(
     use_noun_chunks: bool,
     sub_window_size: int = 0,
     sub_window_overlap: int = 50,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> Tuple[Dict[str, List[Tuple[str, str]]], Dict[Tuple[str, str], int]]:
     """Process all chunks in batch and return entity occurrence data.
 

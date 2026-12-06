@@ -74,7 +74,7 @@ class DigestGenerationRequest(BaseModel):
         ),
     )
     lgraph_spacy_model: str = Field(
-        default="it_core_news_lg",
+        default="xx_ent_wiki_sm",
         description="spaCy model used when building the lgraph (must match build phase).",
     )
     classify_act_types: bool = Field(

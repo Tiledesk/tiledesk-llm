@@ -254,7 +254,7 @@ async def get_network(
     index_name: str = Query(..., description="Vector store index / collection name"),
     node_limit: int = Query(500, ge=1, le=5000),
     edge_limit: int = Query(2000, ge=1, le=20000),
-    ner_backend: str = Query("spacy", description="Must match the backend the target graph was built with."),
+    ner_backend: str = Query("gliner", description="Must match the backend the target graph was built with."),
 ):
     """Return the lgraph nodes and edges for visualization."""
     try:
@@ -276,7 +276,7 @@ async def get_network(
 async def delete_graph(
     namespace: str,
     index_name: str = Query(..., description="Vector store index / collection name"),
-    ner_backend: str = Query("spacy", description="Must match the backend the target graph was built with."),
+    ner_backend: str = Query("gliner", description="Must match the backend the target graph was built with."),
 ):
     """Delete the light graph for a namespace+index pair."""
     try:

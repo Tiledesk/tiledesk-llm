@@ -58,7 +58,7 @@ async def generate_community_summaries(
     overwrite: bool = False,
     model_name: str = "",
     token_usage_collector=None,
-    ner_backend: str = "spacy",
+    ner_backend: str = "gliner",
 ) -> Dict[str, Any]:
     """
     Generate LLM summaries for each Leiden community and persist them in:

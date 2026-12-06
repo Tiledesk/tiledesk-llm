@@ -61,11 +61,12 @@ RUN uv pip install --system --no-cache playwright \
     # Pulizia finale della cache apt che playwright install-deps potrebbe aver ricreato
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# 4. Download Modelli
+# 4. Download Modelli (GLiNER = lgraph NER default, only in images built with the graph extras)
 ARG DOWLOADMODEL=false
 RUN if [ "$DOWLOADMODEL" != "true" ]; then \
     python -c "from transformers import AutoModelForSequenceClassification; AutoModelForSequenceClassification.from_pretrained('naver/splade-cocondenser-ensembledistil');" && \
-    python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2');"; \
+    python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2');" && \
+    python -c "import importlib.util as u; u.find_spec('gliner') and __import__('gliner').GLiNER.from_pretrained('urchade/gliner_multi-v2.1')"; \
     fi
 
 EXPOSE 8000 3009
