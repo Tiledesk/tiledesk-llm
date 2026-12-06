@@ -7,6 +7,10 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
+# Il lifespan dell'app si collega a Redis: senza REDIS_URL (nessun .env locale) non parte.
+pytestmark = pytest.mark.skipif(not os.getenv("REDIS_URL"),
+                                reason="integrazione: serve REDIS_URL (Redis e FalkorDB in esecuzione)")
+
 # Set environment variables before importing app
 os.environ["ENABLE_GRAPHRAG_FALKOR"] = "true"
 os.environ["ENABLE_GRAPHRAG"] = "false"

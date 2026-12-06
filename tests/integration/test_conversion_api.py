@@ -1,3 +1,4 @@
+import pytest
 # tests/test_conversion_api.py
 
 import json
@@ -7,8 +8,11 @@ from fastapi.testclient import TestClient
 # This test file covers the endpoints in 'tilellm/modules/conversion/controllers.py'
 
 def get_payload_path(filename: str) -> str:
-    """Helper function to get the path of a payload file."""
-    return os.path.join(os.path.dirname(__file__), 'payloads', filename)
+    """Payload locale (tests/integration/payloads è gitignored: contiene chiavi). Assente -> skip."""
+    path = os.path.join(os.path.dirname(__file__), 'payloads', filename)
+    if not os.path.exists(path):
+        pytest.skip(f"payload locale assente: {filename}")
+    return path
 
 def test_post_convert_pdf_to_text(client: TestClient):
     """

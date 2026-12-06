@@ -5,7 +5,18 @@ bundled into the same LLM call as the situating sentence (zero marginal cost).
 doc_category is in situated_context.py's _DIRECT_FIELDS allowlist, so it lands
 directly on chunk metadata (filterable via _metadata_filter), no code change needed.
 """
+from pathlib import Path
+
+import pytest
+
+import tilellm
 from tilellm.shared.situated_context import _load_profile_data
+
+# Il profilo è un file locale non versionato: senza, non c'è niente da verificare.
+pytestmark = pytest.mark.skipif(
+    not (Path(tilellm.__file__).parent / "shared/profiles/situated_context/debt_recovery.yaml").exists(),
+    reason="profilo debt_recovery.yaml non presente (file locale, non versionato)",
+)
 
 
 class TestDebtRecoveryProfile:

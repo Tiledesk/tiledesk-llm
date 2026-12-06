@@ -17,7 +17,11 @@ LIVE_OPENAI = pytest.mark.skipif(
 )
 
 def get_payload_path(filename: str) -> str:
-    return os.path.join(os.path.dirname(__file__), 'payloads', filename)
+    """Payload locale (tests/integration/payloads è gitignored: contiene chiavi). Assente -> skip."""
+    path = os.path.join(os.path.dirname(__file__), 'payloads', filename)
+    if not os.path.exists(path):
+        pytest.skip(f"payload locale assente: {filename}")
+    return path
 
 # Define a simple Pydantic model for structured output testing
 class TestOutputSchema(BaseModel):
